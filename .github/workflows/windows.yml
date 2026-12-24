@@ -53,7 +53,11 @@ jobs:
       - name: Build the tests
         run: cmake --build build --config Release --parallel --target VoculatorTests VoculatorHostTest VoculatorSoundTests
 
+      # Speed depends on the machine. The 0.30 limit is for a desktop Mac; this shared build machine is slower and varies from run to
+      # run, so here the check only asks that everything switched on at once still runs well inside real time.
       - name: Run the tests
+        env:
+          VOCULATOR_LOAD_LIMIT: "0.60"
         run: ./Tests/run_tests.ps1 -Build build -Results results
 
       - name: Build Steinberg's validator
@@ -112,3 +116,32 @@ jobs:
           name: test-results
           path: results
           if-no-files-found: warn
+
+  # A version tag (v0.1.0) publishes the download page, and only when every check above has passed.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1        # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Publish
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --name VOCULATOR-windows-x64 --dir download
+          test -f download/VOCULATOR.vst3/Contents/x86_64-win/VOCULATOR.vst3
+          (cd download && zip -qr ../VOCULATOR-Windows.zip .)
+          { cat .github/release-notes.md; echo; echo "SHA-256 of VOCULATOR-Windows.zip: \`$(sha256sum VOCULATOR-Windows.zip | cut -d' ' -f1)\`"; } > notes.md
+          gh release create "$GITHUB_REF_NAME" VOCULATOR-Windows.zip --verify-tag --prerelease --title "VOCULATOR ${GITHUB_REF_NAME#v} for Windows" --notes-file notes.md

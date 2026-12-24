@@ -86,6 +86,7 @@ The script also runs Steinberg's VST3 validator (SDK 3.8.0) and pluginval at str
 - Hiss without Learn noise takes off 7.5 to 8 dB on two of the voices, where the test wants 8 or more. After Learn it does better.
 - All Clean tools together wait 206 to 213 ms, where the test wants under 200. It was 175 before clicks underneath words and the second stage of Any noise. Cubase lines it up.
 - Mouth clicks underneath words: 62 to 67 % come at least 6 dB closer to the clean sound (the test wants 70 %), 5.5 to 5.9 dB in all (wants 6). In the highs, 71 to 75 % no longer stick out.
+- Processor load with everything on at once: about 17 % of one core on an Apple Silicon Mac, 46 % on GitHub's shared Windows build machine. The limit is 30 % by default. The Windows workflow sets `VOCULATOR_LOAD_LIMIT` to 0.60, because that machine is slower.
 - Ask names 53 of 56 added faults. It misses harshness on both women's voices and mud on one of them. Lower limits would come close to calling clean voices faulty.
 
 Other limits: in heavy noise Any noise takes 6 to 15 dB of top from quiet consonants; pops come down by about 8 dB. Every recording in the tests is a Mac voice, not a person: real word endings are softer, so Ask may judge room echo differently.
