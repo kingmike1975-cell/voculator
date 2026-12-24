@@ -1,0 +1,114 @@
+name: Windows
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JUCE_COMMIT: ae9ad0d7bc5f7a96d11c69b23c1560132aadb99a        # 9.0.7
+  VST3SDK_COMMIT: 9fad9770f2ae8542ab1a548a68c1ad1ac690abe0     # v3.8.0_build_66
+  PLUGINVAL_COMMIT: 0b11c6697c776354fcd1fddf356d9e75056276dd   # develop, December 2026
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  build:
+    runs-on: windows-2022        # Visual Studio 2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1        # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Configure
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DVOCULATOR_TESTS=ON
+
+      - name: Check that JUCE is the expected commit
+        run: |
+          $got = git -C build/_deps/juce-src rev-parse HEAD
+          if ($got -ne $env:JUCE_COMMIT) { Write-Host "JUCE is $got"; exit 1 }
+
+      - name: Build the plug-in
+        run: cmake --build build --config Release --parallel --target Voculator_VST3
+
+      - name: Check that it needs nothing installed
+        run: |
+          $dll = "build/Voculator_artefacts/Release/VST3/VOCULATOR.vst3/Contents/x86_64-win/VOCULATOR.vst3"
+          $dumpbin = Get-ChildItem "$env:ProgramFiles/Microsoft Visual Studio/2022/*/VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe" | Select-Object -Last 1
+          if (-not $dumpbin) { throw "dumpbin was not found" }
+          $needs = & $dumpbin.FullName /nologo /dependents $dll; $needs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if ($needs -match '(?i)vcruntime|msvcp|ucrtbase|api-ms-win-crt') { throw "The plug-in needs a Visual C++ package" }
+          & $dumpbin.FullName /nologo /headers $dll | Select-String "machine \(x64\)|subsystem version"
+
+      - name: Build the tests
+        run: cmake --build build --config Release --parallel --target VoculatorTests VoculatorHostTest VoculatorSoundTests
+
+      - name: Run the tests
+        run: ./Tests/run_tests.ps1 -Build build -Results results
+
+      - name: Build Steinberg's validator
+        if: ${{ !cancelled() }}
+        run: |
+          git init -q sdk; git -C sdk remote add origin https://github.com/steinbergmedia/vst3sdk.git
+          git -C sdk fetch -q --depth 1 origin $env:VST3SDK_COMMIT; if ($LASTEXITCODE) { exit 1 }
+          git -C sdk checkout -q FETCH_HEAD; if ($LASTEXITCODE) { exit 1 }
+          git -C sdk submodule update --init --depth 1 base cmake pluginterfaces public.sdk; if ($LASTEXITCODE) { exit 1 }
+          cmake -S sdk -B sdk-build -G "Visual Studio 17 2022" -A x64 -DSMTG_ENABLE_VST3_PLUGIN_EXAMPLES=OFF -DSMTG_ENABLE_VSTGUI_SUPPORT=OFF -DSMTG_RUN_VST_VALIDATOR=OFF -DSMTG_CREATE_PLUGIN_LINK=OFF; if ($LASTEXITCODE) { exit 1 }
+          cmake --build sdk-build --config Release --parallel --target validator; exit $LASTEXITCODE
+
+      - name: Run Steinberg's validator
+        if: ${{ !cancelled() }}
+        run: |
+          New-Item -ItemType Directory -Force results | Out-Null
+          & sdk-build/bin/Release/validator.exe -e "$pwd/build/Voculator_artefacts/Release/VST3/VOCULATOR.vst3" 2>&1 | Tee-Object results/validator.log | Select-Object -Last 30
+          exit $LASTEXITCODE
+
+      - name: Build pluginval
+        if: ${{ !cancelled() }}
+        run: |
+          git init -q pluginval; git -C pluginval remote add origin https://github.com/Tracktion/pluginval.git
+          git -C pluginval fetch -q --depth 1 origin $env:PLUGINVAL_COMMIT; if ($LASTEXITCODE) { exit 1 }
+          git -C pluginval checkout -q FETCH_HEAD; if ($LASTEXITCODE) { exit 1 }
+          cmake -S pluginval -B pluginval-build -G "Visual Studio 17 2022" -A x64; if ($LASTEXITCODE) { exit 1 }
+          cmake --build pluginval-build --config Release --parallel --target pluginval; exit $LASTEXITCODE
+
+      - name: Run pluginval at strictness 10
+        if: ${{ !cancelled() }}
+        run: |
+          New-Item -ItemType Directory -Force results | Out-Null
+          $exe = "$pwd/pluginval-build/pluginval_artefacts/Release/pluginval.exe"
+          $with = '--strictness-level', '10', '--validate', "`"$pwd\build\Voculator_artefacts\Release\VST3\VOCULATOR.vst3`"", '--sample-rates', '44100,48000,96000', '--block-sizes', '1,64,441,1024', '--timeout-ms', '300000'
+          $p = Start-Process $exe -ArgumentList $with -NoNewWindow -PassThru -RedirectStandardOutput results/pluginval.log -RedirectStandardError results/pluginval.err
+          $null = $p.Handle; if (-not $p.WaitForExit(1800000)) { $p.Kill(); throw "pluginval did not finish in 30 minutes" }
+          Get-Content results/pluginval.log -Tail 30; exit $p.ExitCode
+
+      - name: Put the download together
+        run: |
+          New-Item -ItemType Directory -Force download | Out-Null
+          Copy-Item -Recurse build/Voculator_artefacts/Release/VST3/VOCULATOR.vst3 download/
+          Copy-Item INSTALL.txt, THIRD_PARTY.md download/
+          Copy-Item LICENSE download/LICENSE.txt
+
+      # Only reached when every step above has passed. GitHub turns the folder into one zip.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9        # v7.0.2
+        with:
+          name: VOCULATOR-windows-x64
+          path: download
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9        # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: test-results
+          path: results
+          if-no-files-found: warn

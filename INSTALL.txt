@@ -1,0 +1,67 @@
+VOCULATOR for Windows
+=====================
+
+A voice effects suite for Cubase. It needs 64-bit Windows 10 or later and a
+64-bit music program that loads VST3 plug-ins. Nothing else has to be installed.
+
+
+INSTALL
+
+1. Close Cubase.
+
+2. Unpack the zip file: right-click it and choose "Extract All".
+
+3. Copy the whole folder called
+
+       VOCULATOR.vst3
+
+   into this folder:
+
+       C:\Program Files\Common Files\VST3
+
+   Copy the folder itself, not only what is inside it. Windows asks for
+   administrator permission. Click Continue. If the VST3 folder is not there
+   yet, make it.
+
+4. Start Cubase. VOCULATOR is in the list of audio effects.
+
+
+IF CUBASE DOES NOT SHOW IT
+
+In Cubase, open Studio > VST Plug-in Manager and rescan the plug-ins. The rescan
+button is the round arrow. If VOCULATOR is on the blocklist there, choose
+Reactivate.
+
+
+IF WINDOWS WARNS YOU
+
+The plug-in is not signed. Signing needs a paid certificate, so Windows may say
+that the file comes from an unknown publisher. Only go on if you got it from the
+address below or from someone you know.
+
+If Cubase will not load it, the download may be blocked: right-click the zip
+file, choose Properties, tick Unblock at the bottom, click OK, and unpack it
+again.
+
+
+UPDATE
+
+Close Cubase, delete the old VOCULATOR.vst3 folder and copy the new one in.
+
+
+UNINSTALL
+
+Close Cubase and delete this folder:
+
+    C:\Program Files\Common Files\VST3\VOCULATOR.vst3
+
+
+LICENCE AND SOURCE CODE
+
+VOCULATOR is free software under the GNU Affero General Public License,
+version 3. The full text is in LICENSE.txt. THIRD_PARTY.md lists the libraries
+inside it. It comes without any warranty.
+
+The source code is at https://github.com/kingmike1975-cell/voculator
+
+VST is a registered trademark of Steinberg Media Technologies GmbH.

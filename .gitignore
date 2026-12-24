@@ -1,0 +1,31 @@
+# Build output
+/build*/
+/out/
+/.vs/
+/.vscode/
+/.idea/
+CMakeUserPresets.json
+*.vst3
+*.o
+*.obj
+*.exe
+*.dll
+*.log
+*.zip
+*.tar.gz
+
+# Recordings and test results
+*.wav
+*.aif
+*.aiff
+*.mp3
+/Tests/results/
+
+# System files and secrets
+.DS_Store
+._*
+Thumbs.db
+.env*
+*.pem
+*.p12
+*.key
