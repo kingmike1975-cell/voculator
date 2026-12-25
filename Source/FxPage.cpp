@@ -57,7 +57,7 @@ void RackStrip::choose (int slot)
     PopupMenu m; std::map<String, PopupMenu> by; StringArray order; for (auto& t : fxTypes()) { if (! order.contains (t.family)) order.add (t.family); by[t.family].addItem (t.id, t.name, true, proc.slotType (slot) == t.id); }
     static const std::map<String, String> plain { { "Echo", "Echo and delay" }, { "Filter", "Filter" }, { "Space", "Reverb and space" }, { "Movement", "Movement and doubling" }, { "Drive", "Drive and dirt" }, { "Machine", "Machines and glitches" } };
     for (auto& f : order) m.addSubMenu (plain.count (f) ? plain.at (f) : f, by[f]);
-    m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (cell (hover >= 0 ? hover : 0).toNearestInt())).withParentComponent (getTopLevelComponent()), [safe = SafePointer<RackStrip> (this), slot] (int r) { if (safe == nullptr || r <= 0) return; safe->proc.mark(); safe->proc.setSlotType (slot, r); safe->proc.setValue ("fx_on", 1); if (safe->onSelect) safe->onSelect (slot); });
+    m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (cell (hover >= 0 ? hover : 0).toNearestInt())).withParentComponent (getTopLevelComponent()), [safe = SafePointer<RackStrip> (this), slot] (int r) { if (safe == nullptr || r <= 0) return; safe->proc.mark(); safe->proc.swapEffect (slot, r); safe->proc.setValue ("fx_on", 1); if (safe->onSelect) safe->onSelect (slot); });
 }
 void RackStrip::mouseDown (const MouseEvent& e)
 {

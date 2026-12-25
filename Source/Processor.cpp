@@ -143,6 +143,12 @@ void Processor::setSlotType (int slot, int type)
     for (int k = 0; k < numFxKnobs; ++k) setSlot (slot, SlotKnob + k, k < (int) t->knobs.size() ? knobNorm (t->knobs[(size_t) k], t->knobs[(size_t) k].def) : 0.0f);
     setSlot (slot, SlotMix, t->mix); setSlot (slot, SlotLevel, 0); setSlot (slot, SlotOn, 1); setSlot (slot, SlotType, (float) type);
 }
+void Processor::swapEffect (int slot, int type)
+{
+    const int now = slotType (slot); if (type == now) return; auto& kept = lastUsed[(size_t) slot];
+    if (now != 0) { auto& k = kept[now]; for (int i = 0; i < numFxKnobs + 2; ++i) k[(size_t) i] = slotValue (slot, i < numFxKnobs ? SlotKnob + i : i == numFxKnobs ? SlotMix : SlotLevel); }
+    setSlotType (slot, type); if (const auto it = kept.find (type); it != kept.end()) for (int i = 0; i < numFxKnobs + 2; ++i) setSlot (slot, i < numFxKnobs ? SlotKnob + i : i == numFxKnobs ? SlotMix : SlotLevel, it->second[(size_t) i]);
+}
 int Processor::addEffect (int type)
 {
     for (int s : rackOrder()) if (slotType (s) == 0) { int last = -1, at = 0; for (int k : rackOrder()) { if (slotType (k) != 0) last = at; ++at; } setSlotType (s, type); moveSlot (s, last + 1); setValue ("fx_on", 1); return s; }
@@ -157,8 +163,8 @@ RackSettings Processor::rackSettings() const
     RackSettings r; for (int i = 0; i < numSlots; ++i) { auto& s = r[(size_t) i]; auto v = [&] (int f) { return slotRaw[(size_t) i][(size_t) f]->load (std::memory_order_relaxed); }; s.type = roundToInt (v (SlotType)); if (fxType (s.type) == nullptr) s.type = 0; s.on = v (SlotOn) > 0.5f; s.place = roundToInt (v (SlotPlace)); s.mix = v (SlotMix); s.level = v (SlotLevel); for (int k = 0; k < numFxKnobs; ++k) s.knob[(size_t) k] = v (SlotKnob + k); }
     return r;
 }
-bool Processor::loadSpace (int slot, const File& f) { if (! f.existsAsFile()) return false; spaces[(size_t) slot]->load (f); state.state.setProperty ("space" + String (slot + 1), f.getFullPathName(), nullptr); return true; }
-String Processor::spaceName (int slot) const { const String p = state.state.getProperty ("space" + String (slot + 1), ""); return p.isEmpty() ? String() : File::isAbsolutePath (p) && File (p).existsAsFile() ? File (p).getFileNameWithoutExtension() : "Missing: " + p.fromLastOccurrenceOf ("/", false, false); }
+bool Processor::loadSpace (int slot, const File& f) { if (! f.existsAsFile()) return false; spaces[(size_t) slot]->load (f); state.state.setProperty ("space" + String (slot + 1), f.getFullPathName(), nullptr); changed(); return true; }
+String Processor::spaceName (int slot) const { const String p = state.state.getProperty ("space" + String (slot + 1), ""); return p.isEmpty() ? String() : File::isAbsolutePath (p) && File (p).existsAsFile() ? File (p).getFileNameWithoutExtension() : "Missing: " + p.replaceCharacter ('\\', '/').fromLastOccurrenceOf ("/", false, false); }      // the path may come from the other kind of computer
 
 // ---------------------------------------------------------------- bands
 Band Processor::band (int i) const
@@ -261,10 +267,10 @@ void Processor::startCharacter()
 void Processor::loadPreset (int index, bool addToCurrent)
 {
     if (! isPositiveAndBelow (index, (int) presets().size())) return;
-    mark();
-    const auto& p = presets()[(size_t) index];
+    endPractice(); mark();
+    const auto& p = presets()[(size_t) index]; const auto before = snapshot();
     const bool eq = p.bank == EqSounds || p.bank == EqMastering;
-    const bool whole = p.bank == CharacterBank; if (whole) hush(); const ScopeGuard done { [&] { if (whole) unhush(); } };
+    const bool whole = p.bank == CharacterBank; if (whole || locks != 0) hush(); const ScopeGuard done { [&] { if (whole || locks != 0) unhush(); } };
     if (whole) startCharacter();
 
     setValue ("tone_on", 1);
@@ -308,7 +314,8 @@ void Processor::loadPreset (int index, bool addToCurrent)
         if (p.useComp) setValue ("comp_up", p.comp.makeup + p.trim); else setValue ("output", p.trim);
         setValue ("fin_on", 1); resetLoudness = true;
     }
-    currentPreset = index;
+    if (locks != 0) { auto& ps = getParameters(); for (int i = 0; i < ps.size(); ++i) if (const int s = sectionOf (static_cast<RangedAudioParameter*> (ps[i])->paramID); s >= 0 && locked (s) && ps[i]->getValue() != before[(size_t) i]) ps[i]->setValueNotifyingHost (before[(size_t) i]); }
+    loaded (index, {});
 }
 
 // ---------------------------------------------------------------- undo and A/B
@@ -332,21 +339,23 @@ void Processor::restore (const Snapshot& s)
         if (ps[i] != bypassParam && ps[i]->getValue() != s[(size_t) i]) ps[i]->setValueNotifyingHost (s[(size_t) i]);
 }
 
+void Processor::restore (const Moment& m) { restore (m.s); currentPreset = m.preset; currentOwn = m.own; asLoaded = m.asLoaded; }
+
 void Processor::mark()
 {
-    auto s = snapshot();
-    if (! undos.empty() && undos.back() == s) return;
-    undos.push_back (std::move (s)); redos.clear();
+    auto m = moment();
+    if (! undos.empty() && undos.back().s == m.s) return;
+    undos.push_back (std::move (m)); redos.clear();
     if (undos.size() > 200) undos.erase (undos.begin());
 }
 
 bool Processor::undo()
 {
-    const auto now = snapshot();
+    auto now = moment();
     while (! undos.empty())
     {
-        auto s = undos.back(); undos.pop_back();
-        if (s != now) { redos.push_back (now); restore (s); return true; }
+        const auto m = undos.back(); undos.pop_back();
+        if (m.s != now.s) { redos.push_back (std::move (now)); restore (m); return true; }
     }
     return false;
 }
@@ -354,15 +363,95 @@ bool Processor::undo()
 bool Processor::redo()
 {
     if (redos.empty()) return false;
-    undos.push_back (snapshot()); restore (redos.back()); redos.pop_back(); return true;
+    const auto m = redos.back(); redos.pop_back(); undos.push_back (moment()); restore (m); return true;
 }
 
 void Processor::switchAB()
 {
-    auto now = snapshot();
-    if (! other.empty()) { mark(); restore (other); }
-    other = std::move (now); slotB = ! slotB;
+    endPractice(); auto now = moment();
+    if (! other.s.empty()) { mark(); restore (other); }
+    other = std::move (now); slotB = ! slotB; changed();
 }
+
+// ---------------------------------------------------------------- locks, the lesson's practice EQ, the user's own presets
+int Processor::sectionOf (const String& id)
+{
+    if (id == "bypass") return -1; auto starts = [&] (std::initializer_list<const char*> l) { return std::any_of (l.begin(), l.end(), [&] (auto* t) { return id.startsWith (t); }); };
+    if (starts ({ "clean_", "cl_" })) return CleanPageId; if (starts ({ "fin_", "lim_" }) || id == "target" || id == "deliver") return FinishPageId; if (starts ({ "fx" })) return FxPageId;
+    if (starts ({ "voice_", "tune_", "vib_", "lay", "voc", "sweep" }) || id == "engine" || id == "pitch" || id == "formant" || id == "follow" || id == "growl" || id == "whisper" || id == "lead") return VoicePageId;
+    return TonePageId;
+}
+void Processor::setLocked (int p, bool on) { locks = on ? locks | 1 << p : locks & ~(1 << p); changed(); }
+
+static bool isEq (const String& id) { return id == "eq_on" || id == "amount" || id == "output" || (id[0] == 'b' && CharacterFunctions::isDigit (id[1])); }
+void Processor::beginPractice()
+{
+    if (practising()) return; practice = snapshot(); practiceMark = undos.size(); setValue ("eq_on", 1); for (int i = 0; i < numBands; ++i) setField (i, Used, 0); setValue ("amount", 100);
+}
+void Processor::endPractice()
+{
+    if (! practising()) return; const auto mine = std::exchange (practice, {}); auto& ps = getParameters(); auto id = [&] (int i) { return static_cast<RangedAudioParameter*> (ps[i])->paramID; };
+    auto want = snapshot(); bool elsewhere = false; for (int i = 0; i < ps.size(); ++i) { if (isEq (id (i))) want[(size_t) i] = mine[(size_t) i]; else elsewhere |= id (i) != "tone_on" && want[(size_t) i] != mine[(size_t) i]; }
+    if (! elsewhere) want = mine; restore (want);                      // practising can switch Tone on: off again, unless something else there is in use now
+    while (! undos.empty() && undos.size() > practiceMark) undos.pop_back(); redos.clear(); if (elsewhere) undos.push_back ({ mine, currentPreset, currentOwn, asLoaded });
+}
+
+String Processor::presetTitle() const { return currentOwn.isNotEmpty() ? currentOwn : isPositiveAndBelow (currentPreset, (int) presets().size()) ? String (presets()[(size_t) currentPreset].name) : String(); }
+bool Processor::edited() const
+{
+    auto& ps = getParameters(); if (asLoaded.size() != (size_t) ps.size()) return true;
+    for (int i = 0; i < ps.size(); ++i) if (ps[i] != bypassParam && std::abs (ps[i]->getValue() - asLoaded[(size_t) i]) > 1.0e-4f) return true;
+    return false;
+}
+
+// Every setting that is not at its starting value, by id, so presets and projects survive new controls being added.
+std::unique_ptr<XmlElement> Processor::pack (const char* tag, const Snapshot& s) const
+{
+    auto x = std::make_unique<XmlElement> (tag); auto& ps = getParameters();
+    for (int i = 0; i < ps.size(); ++i) if (ps[i] != bypassParam && s[(size_t) i] != ps[i]->getDefaultValue()) { auto* e = x->createNewChildElement ("SET"); e->setAttribute ("id", static_cast<RangedAudioParameter*> (ps[i])->paramID); e->setAttribute ("to", (double) s[(size_t) i]); }
+    return x;
+}
+Processor::Snapshot Processor::unpack (const XmlElement& x) const
+{
+    auto& ps = getParameters(); std::map<String, float> set; for (auto* e : x.getChildWithTagNameIterator ("SET")) if (const double v = e->getDoubleAttribute ("to", -1); v >= 0 && v <= 1) set[e->getStringAttribute ("id")] = (float) v;
+    Snapshot s; for (auto* p : ps) { const auto it = set.find (static_cast<RangedAudioParameter*> (p)->paramID); s.push_back (it != set.end() ? it->second : p->getDefaultValue()); } return s;
+}
+
+File Processor::ownFolder()
+{
+    if (ownFolderForTests != File()) return ownFolderForTests;
+   #if JUCE_MAC
+    return File::getSpecialLocation (File::userHomeDirectory).getChildFile ("Library/Audio/Presets/Qbot Audio/VOCULATOR");
+   #else
+    return File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Qbot Audio/VOCULATOR/Presets");
+   #endif
+}
+static const char* const ownEnding = ".vocpreset";
+static File ownFile (const String& name) { return Processor::ownFolder().getChildFile (File::createLegalFileName (name.trim()).trimCharactersAtEnd (". ") + ownEnding); }
+StringArray Processor::ownPresets() { StringArray n; for (auto& f : ownFolder().findChildFiles (File::findFiles, false, String ("*") + ownEnding)) n.add (f.getFileNameWithoutExtension()); n.sortNatural(); return n; }
+static String printText (const NoisePrint& np) { MemoryBlock b (NoisePrint::points); for (int i = 0; i < NoisePrint::points; ++i) b[i] = (char) (uint8) jlimit (0, 255, roundToInt ((np.db[(size_t) i].load() + 160) * 2)); return b.toBase64Encoding(); }      // half a dB per step
+static bool readPrint (NoisePrint& np, const String& text)
+{
+    MemoryBlock b; if (text.isEmpty() || ! b.fromBase64Encoding (text) || b.getSize() != NoisePrint::points) return false;
+    for (int i = 0; i < NoisePrint::points; ++i) np.db[(size_t) i] = (float) (uint8) b[i] * 0.5f - 160.0f; ++np.version; return true;
+}
+
+bool Processor::saveOwn (const String& wanted)
+{
+    endPractice(); const auto f = ownFile (wanted); const auto name = f.getFileNameWithoutExtension(); if (name.isEmpty() || ! f.getParentDirectory().createDirectory()) return false;
+    auto x = pack ("VOCULATOR", snapshot()); x->setAttribute ("made", JucePlugin_VersionString); if (clean->print.known) x->setAttribute ("noiseprint", printText (clean->print));
+    for (int i = 0; i < numSlots; ++i) { const String id = "space" + String (i + 1), p = state.state.getProperty (id, ""); if (p.isNotEmpty() && slotType (i) == FileVerb) x->setAttribute (id, p); }
+    if (! x->writeTo (f)) return false; loaded (-1, name); changed(); return true;
+}
+bool Processor::loadOwn (const String& name)
+{
+    const auto x = parseXMLIfTagMatches (ownFile (name), "VOCULATOR"); if (x == nullptr) return false;
+    endPractice(); mark(); auto want = unpack (*x); const auto now = snapshot(); auto& ps = getParameters(); for (int i = 0; i < ps.size(); ++i) if (const int s = sectionOf (static_cast<RangedAudioParameter*> (ps[i])->paramID); s >= 0 && locked (s)) want[(size_t) i] = now[(size_t) i];
+    hush(); if (! locked (CleanPageId) && readPrint (clean->print, x->getStringAttribute ("noiseprint"))) { clean->print.learning = false; clean->print.known = true; }
+    if (! locked (FxPageId)) { for (int i = 0; i < numSlots; ++i) if (const String id = "space" + String (i + 1); x->hasAttribute (id)) state.state.setProperty (id, x->getStringAttribute (id), nullptr); readSpaces(); }
+    restore (want); unhush(); resetLoudness = true; loaded (-1, File::createLegalFileName (name)); return true;
+}
+bool Processor::deleteOwn (const String& name) { const auto f = ownFile (name); if (! f.existsAsFile() || ! f.moveToTrash()) return false; if (currentOwn == name) currentOwn = {}; return true; }
 
 // ---------------------------------------------------------------- audio
 bool Processor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -570,26 +659,35 @@ void Processor::run (AudioBuffer<T>& buffer)
 }
 
 // ---------------------------------------------------------------- saving
+void Processor::readSpaces() { for (int i = 0; i < numSlots; ++i) { const String p = state.state.getProperty ("space" + String (i + 1), ""); if (File::isAbsolutePath (p) && File (p).existsAsFile()) spaces[(size_t) i]->load (File (p)); else spaces[(size_t) i]->ready = false; } }
+
 void Processor::getStateInformation (MemoryBlock& m)
 {
     auto copy = state.copyState();
     copy.setProperty ("presetName", isPositiveAndBelow (currentPreset, (int) presets().size()) ? String (presets()[(size_t) currentPreset].name) : String(), nullptr);      // by name, so the list can grow
-    copy.setProperty ("page", page, nullptr);
-    copy.removeProperty ("noiseprint", nullptr);
-    if (auto& np = clean->print; np.known) { MemoryBlock b (NoisePrint::points); for (int i = 0; i < NoisePrint::points; ++i) b[i] = (char) (uint8) jlimit (0, 255, roundToInt ((np.db[(size_t) i].load() + 160) * 2)); copy.setProperty ("noiseprint", b.toBase64Encoding(), nullptr); }      // half a dB per step
-    if (auto xml = copy.createXml()) copyXmlToBinary (*xml, m);
+    copy.setProperty ("ownPreset", currentOwn, nullptr); copy.setProperty ("page", page, nullptr); copy.setProperty ("locks", locks, nullptr); copy.setProperty ("slotB", slotB, nullptr);
+    copy.removeProperty ("noiseprint", nullptr); if (clean->print.known) copy.setProperty ("noiseprint", printText (clean->print), nullptr);
+    if (const auto mine = practice; ! mine.empty()) { auto& ps = getParameters(); for (int i = 0; i < ps.size(); ++i) if (auto* p = static_cast<RangedAudioParameter*> (ps[i]); isEq (p->paramID)) copy.getChildWithProperty ("id", p->paramID).setProperty ("value", p->convertFrom0to1 (mine[(size_t) i]), nullptr); }      // never the lesson's practice EQ
+    if (auto xml = copy.createXml())
+    {
+        if (! other.s.empty()) { auto x = pack ("OTHER", other.s); x->setAttribute ("preset", isPositiveAndBelow (other.preset, (int) presets().size()) ? presets()[(size_t) other.preset].name : ""); x->setAttribute ("own", other.own); xml->addChildElement (x.release()); }
+        if (presetTitle().isNotEmpty() && asLoaded.size() == (size_t) getParameters().size()) xml->addChildElement (pack ("LOADED", asLoaded).release());          // so a changed preset is still shown as changed
+        copyXmlToBinary (*xml, m);
+    }
 }
 
 void Processor::setStateInformation (const void* d, int n)
 {
-    if (auto xml = getXmlFromBinary (d, n))
-        if (xml->hasTagName (state.state.getType()))
-        {
-            state.replaceState (ValueTree::fromXml (*xml));
-            currentPreset = -1; { const auto n = state.state.getProperty ("presetName", "").toString(); for (int i = 0; n.isNotEmpty() && i < (int) presets().size() && currentPreset < 0; ++i) if (n == presets()[(size_t) i].name) currentPreset = i; } page = jlimit (0, numPages - 1, (int) state.state.getProperty ("page", (int) TonePageId));
-            { auto& np = clean->print; MemoryBlock b; const bool has = b.fromBase64Encoding (state.state.getProperty ("noiseprint", "").toString()) && b.getSize() == NoisePrint::points; if (has) { for (int i = 0; i < NoisePrint::points; ++i) np.db[(size_t) i] = (float) (uint8) b[i] * 0.5f - 160.0f; ++np.version; } np.learning = false; np.known = has; }
-            for (int i = 0; i < numSlots; ++i) { const String p = state.state.getProperty ("space" + String (i + 1), ""); if (File::isAbsolutePath (p) && File (p).existsAsFile()) spaces[(size_t) i]->load (File (p)); }
-        }
+    auto xml = getXmlFromBinary (d, n); if (xml == nullptr || ! xml->hasTagName (state.state.getType())) return;
+    auto take = [&] (const char* tag) { std::unique_ptr<XmlElement> x (xml->getChildByName (tag)); if (x != nullptr) xml->removeChildElement (x.get(), false); return x; }; const auto otherXml = take ("OTHER"), loadedXml = take ("LOADED");
+    auto numberOf = [] (const String& name) { for (int i = 0; name.isNotEmpty() && i < (int) presets().size(); ++i) if (name == presets()[(size_t) i].name) return i; return -1; };
+    practice.clear(); undos.clear(); redos.clear(); for (auto& l : lastUsed) l.clear();              // they belong to what was here before: Undo must not bring that into this project
+    state.replaceState (ValueTree::fromXml (*xml)); auto get = [this] (const char* id, const var& otherwise) { return state.state.getProperty (id, otherwise); };
+    currentOwn = get ("ownPreset", "").toString(); currentPreset = currentOwn.isNotEmpty() ? -1 : numberOf (get ("presetName", "").toString()); page = jlimit (0, numPages - 1, (int) get ("page", (int) TonePageId)); locks = (int) get ("locks", 0) & ((1 << numPages) - 1);
+    slotB = get ("slotB", false); other = {}; if (otherXml != nullptr) { other.s = unpack (*otherXml); other.preset = numberOf (otherXml->getStringAttribute ("preset")); other.own = otherXml->getStringAttribute ("own"); other.asLoaded = other.s; }
+    asLoaded = loadedXml != nullptr ? unpack (*loadedXml) : snapshot();
+    { auto& np = clean->print; const bool has = readPrint (np, get ("noiseprint", "").toString()); np.learning = false; np.known = has; }
+    readSpaces();
 }
 
 AudioProcessorEditor* Processor::createEditor() { return new Editor (*this); }

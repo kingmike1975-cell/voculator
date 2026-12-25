@@ -25,7 +25,7 @@ if [ "$1" != quick ]; then
   C=$(command -v cmake || ls $W/cmake-*/CMake.app/Contents/bin/cmake | head -1)
   "$C" -S . -B $W/build-tests -DCMAKE_OSX_ARCHITECTURES=arm64 -DVOCULATOR_TESTS=ON > "$O/build.log" 2>&1 && "$C" --build $W/build-tests --target VoculatorTests VoculatorHostTest -j 8 >> "$O/build.log" 2>&1 || { echo "VoculatorTests does not build, see $O/build.log"; exit 1; }
   T=$W/build-tests/VoculatorTests_artefacts/Release/VoculatorTests; cd "$O" || exit 1
-  for m in audio structure midi mouse; do "$T" $m > plugin_$m.txt 2>&1 & done; wait
+  for m in audio structure midi mouse keeping; do "$T" $m > plugin_$m.txt 2>&1 & done; wait
   for r in 44100 48000 96000; do "$T" characters speech_$r.wav > plugin_characters_$r.txt 2>&1 & done; "$T" shots shots > plugin_shots.txt 2>&1 & wait
 fi
 if [ "$1" != quick ]; then   # the built plug-in inside a real host, and the two public checkers when they are in the cache

@@ -58,18 +58,19 @@ TonePage::TonePage (Processor& p) : PageView (p, TonePageId), display (p), scope
 {
     auto many = [this] (std::initializer_list<const char*> ids, const char* m) { std::vector<Component*> v; for (auto* i : ids) v.push_back (&knob (i, m)); return v; };
     addAndMakeVisible (compPic); addAndMakeVisible (warmPic);
-    modules.push_back ({ "Compressor", "comp_on", many ({ "comp_thr", "comp_ratio", "comp_att", "comp_rel", "comp_knee", "comp_cut", "comp_mix", "comp_up" }, "comp_on"), &compPic }); modules.back().parts.push_back (&toggle ("comp_auto", "comp_on"));
-    modules.push_back ({ "Warmth", "glue_on", many ({ "glue_drive", "glue_colour", "glue_width", "glue_air", "glue_mono", "glue_room", "glue_decay", "glue_cut", "glue_tone" }, "glue_on"), &warmPic });
     for (auto* c : { &bassPic, &bandsPic, &densePic, &excPic }) addAndMakeVisible (c);
     modules.push_back ({ "Close bass", "bass_on", many ({ "bass_most", "bass_hz", "bass_let" }, "bass_on"), &bassPic });
+    modules.push_back ({ "Compressor", "comp_on", many ({ "comp_thr", "comp_ratio", "comp_att", "comp_rel", "comp_knee", "comp_cut", "comp_mix", "comp_up" }, "comp_on"), &compPic }); modules.back().parts.push_back (&toggle ("comp_auto", "comp_on"));
     modules.push_back ({ "Density", "dens_on", many ({ "dens", "dens_from" }, "dens_on"), &densePic });
     modules.push_back ({ "Three bands", "mb_on", many ({ "mb_t1", "mb_t2", "mb_t3", "mb_ratio", "mb_speed", "mb_lo", "mb_hi", "mb_up" }, "mb_on"), &bandsPic });
     modules.push_back ({ "Exciter", "exc_on", many ({ "exc", "exc_hz", "exc_col" }, "exc_on"), &excPic });
+    modules.push_back ({ "Warmth", "glue_on", many ({ "glue_drive", "glue_colour", "glue_width", "glue_air", "glue_mono", "glue_room", "glue_decay", "glue_cut", "glue_tone" }, "glue_on"), &warmPic });
     for (size_t i = 0; i < modules.size(); ++i)
     {
         tabs.push_back (std::make_unique<HexButton> (modules[i].name)); auto& t = *tabs.back(); addAndMakeVisible (t); t.setTooltip ("Click to see it. Click again to switch it on or off.");
-        t.onClick = [this, i] { if (module != (int) i) return showModule ((int) i); auto* id = modules[i].onId; proc.mark(); proc.setValue (id, proc.flag (id) ? 0.0f : 1.0f); if (proc.flag (id)) proc.setValue ("tone_on", 1); };
+        t.onClick = [this, i] { if (module != (int) i) return showModule ((int) i); auto* id = modules[i].onId; proc.mark(); Processor::tap (*proc.state.getParameter (id), proc.flag (id) ? 0.0f : 1.0f); if (proc.flag (id)) proc.setValue ("tone_on", 1); };
     }
+    module = jlimit (0, (int) modules.size() - 1, p.view ("toneTab", 1));
     addAndMakeVisible (display); addAndMakeVisible (scope);
     for (int t : { (int) Bell, (int) Range, (int) LowShelf, (int) HighShelf, (int) LowCut, (int) HighCut, (int) Notch, (int) BandPass, (int) Tilt }) { shapes.push_back (std::make_unique<Shape> (*this, t)); addAndMakeVisible (*shapes.back()); }
     freq = std::make_unique<Knob> (p, "Freq", p.param (0, Processor::Freq), hz, "Where the band sits. Double-click to type, for example 3.2k.");

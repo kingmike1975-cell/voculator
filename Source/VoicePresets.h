@@ -21,6 +21,8 @@ inline const std::vector<Preset>& voicePresets()
     fix ("AKG C414", "C414, firmer low shelf", "More off the lows, plus a cut under the voice.", { hpf (60), low (160, -5) }),
     fix ("AKG C414", "C414, too close", "Undoes heavy bass build-up from working right on the mic.", { hpf (90, 3), low (180, -5), when (bell (130, -5, 1.2f), -8) }),
     fix ("AKG C414", "C414, reflective room", "Thins boxy room tone.", { hpf (90, 3), bell (380, -3, 1.2f), bell (750, -2, 1.5f) }),
+    fix ("AKG C414", "C414, off to the side", "For speaking past the mic: a little weight back, nothing added on top.", { hpf (55), low (170, 1.5f), bell (420, -1.5f, 1.1f) }),
+    fix ("AKG C414", "C414, sibilant voice", "Leaves the tone alone and holds the esses down only when they come.", { hpf (60), low (150, -2), when (bell (6600, -7, 1.7f), -14) }),
     // For other C414s: the brighter gold-grille B-XL II or XLII, then older models.
     fix ("AKG C414", "C414 gold grille (B-XL II)", "The brighter one: eases the 4 to 10 kHz lift and catches esses.", { hpf (75), bell (190, -2, 0.9f), bell (6300, -2.5f, 0.6f), when (bell (7200, -6, 1.6f), -15) }),
     fix ("AKG C414", "C414 B-ULS, add presence", "Older and neutral: a little clarity so it cuts through.", { hpf (75), bell (200, -2, 0.9f), bell (3600, 2, 0.8f), high (10000, 1.5f), when (bell (6800, -4, 1.8f), -15) }),
@@ -34,6 +36,10 @@ inline const std::vector<Preset>& voicePresets()
     fix ("Field mics", "Handheld recorder", "Less hiss, less rumble, more body.", { hpf (100, 3), bell (220, 1.5f, 1), bell (3000, -2, 1.2f), high (9000, -4), lpf (14000, 1) }),
     fix ("Field mics", "Phone or video call rescue", "Fills out a thin call and softens its rasp.", { hpf (150), bell (300, 3, 0.9f), when (bell (2500, -5, 1.3f), -12), lpf (7500, 2) }),
     fix ("Field mics", "Generator or hum, 60 Hz", "Mains hum and its overtones.", { hpf (80, 3), notch (60, 12), notch (120, 16), notch (180, 20), notch (240, 24) }),
+    fix ("Field mics", "Generator or hum, 50 Hz", "The same for mains in Europe, the UK, Africa and most of Asia.", { hpf (70, 3), notch (50, 12), notch (100, 16), notch (150, 20), notch (200, 24) }),
+    fix ("Field mics", "Headset or gaming mic", "Takes off the honk and plastic, adds some body.", { hpf (90, 2), bell (200, 2, 0.9f), bell (1100, -3, 1.3f), bell (3200, -2, 1.4f), when (bell (6500, -5, 1.8f), -14) }),
+    fix ("Field mics", "USB desk mic", "Less desk, less box, softer esses.", { hpf (95, 3), bell (380, -3, 1.1f), bell (3000, 1.5f, 0.8f), when (bell (7000, -5, 1.8f), -14) }),
+    fix ("Field mics", "Dynamic broadcast mic", "Opens the top of a dark, close dynamic mic.", { hpf (60), bell (260, -2.5f, 1), bell (4000, 2.5f, 0.8f), high (9000, 2.5f) }),
 
     // Finished voices: EQ, compressor, warmth, limiter. Group, name, note, EQ, comp, glue, push, LUFS target, ceiling
     chain ("Finished voice", "Podcast, C414", "Low shelf and gentle levelling. No added brightness.", { hpf (60), low (150, -3) }, gentle, clean, 4, -16),
@@ -42,6 +48,12 @@ inline const std::vector<Preset>& voicePresets()
     chain ("Finished voice", "Commercial read", "Bright, dense and up front.", { hpf (85, 3), bell (260, -3, 1), bell (3200, 3, 0.8f), high (10000, 2.5f), when (bell (7000, -7, 1.6f), -14) }, firm, warm, 6, -16),
     chain ("Finished voice", "Trailer voice", "Deep chest and slow weight. For a bigger body too, try Trailer giant in Characters.", { hpf (45), low (120, 4), bell (350, -3, 1), bell (2800, 2, 0.9f), when (bell (6500, -5, 1.8f), -14) }, firm, g (18, 50, 0, 100, 0), 5, -16),
     chain ("Finished voice", "Narration, gentle", "Hours of easy listening.", { hpf (75), bell (240, -1.5f, 1), bell (3000, 1, 0.7f), when (bell (6500, -5, 2), -14) }, gentle, clean, 2, -20, -3.5f),
+    chain ("Finished voice", "Audiobook, C414", "Steady levels with room to breathe. No added brightness. Set Deliver to on Audiobook for the check.", { hpf (65), low (150, -2.5f), when (bell (6500, -4, 2), -14) }, steady, clean, 2, -20, -3.5f),
+    chain ("Finished voice", "Documentary", "Warm, calm and even.", { hpf (60), low (130, 1.5f), bell (300, -2, 1), when (bell (6500, -5, 2), -14) }, steady, warm, 3, -18),
+    chain ("Finished voice", "E-learning", "Clear on small speakers, never tiring.", { hpf (90, 3), bell (260, -2.5f, 1), bell (2600, 1.5f, 0.8f), when (bell (6800, -5, 1.8f), -14) }, steady, clean, 4, -16),
+    chain ("Finished voice", "Radio spot", "Dense and level. It holds its place over music.", { hpf (80, 3), low (140, 1.5f), bell (300, -3, 1), bell (3000, 2, 0.8f), when (bell (7000, -6, 1.7f), -14) }, firm, g (14, 50, 0, 100, 0), 7, -14),
+    chain ("Finished voice", "Live stream", "Survives shouting and whispering in one breath.", { hpf (90, 3), bell (280, -2.5f, 1), bell (3200, 1.5f, 0.8f), when (bell (6800, -6, 1.8f), -14) }, c (-8, 5, 3, 0, 8, 100, 100, 5), clean, 5, -14),
+    chain ("Finished voice", "Phone menu", "Plain and clear after a phone line has narrowed it.", { hpf (150, 3), lpf (7000, 2), bell (350, -2, 1), bell (2200, 2.5f, 0.8f) }, firm, clean, 5, -18, -3),
     chain ("Finished voice", "Singer, forward", "Keeps a sung lead steady and airy.", { hpf (90), bell (280, -2.5f, 1.1f), bell (3000, 2, 0.8f), high (11000, 3), when (bell (7200, -6, 1.8f), -14) }, steady, warm, 3, -16),
     };
     return list;
@@ -53,6 +65,7 @@ inline const std::vector<Preset>& presets()
     static const std::vector<Preset> all = [] { auto v = characters(); for (auto* more : { &voicePresets(), &mixPresets() }) v.insert (v.end(), more->begin(), more->end()); return v; }();
     return all;
 }
-inline int shelfOf (int preset) { const int c = (int) characters().size(), v = c + (int) voicePresets().size(); return preset < c ? 0 : preset < v ? 1 : 2; }        // 0 characters, 1 voice, 2 music
+inline int shelfOf (int preset) { const int c = (int) characters().size(), v = c + (int) voicePresets().size(); return preset < c ? 0 : preset < v || std::string_view (presets()[(size_t) preset].group) == "Voice" ? 1 : 2; }        // 0 characters, 1 studio, 2 music. The mixing presets for vocals are shown under studio.
 inline std::pair<int, int> shelf (int which) { const int c = (int) characters().size(), v = c + (int) voicePresets().size(), all = (int) presets().size(); return which == 0 ? std::pair { 0, c } : which == 1 ? std::pair { c, v } : std::pair { v, all }; }
+inline std::vector<int> onShelf (int which) { std::vector<int> v; for (int i = 0; i < (int) presets().size(); ++i) if (shelfOf (i) == which) v.push_back (i); return v; }        // as the list shows them
 }
