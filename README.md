@@ -27,7 +27,11 @@ A new plug-in changes nothing and adds no delay. Each section and each effect ha
 
 **Ask**, the third tab, listens. *My voice* takes ten seconds of someone speaking and reports noise, hum, pops, sharp S, room echo, mouth clicks, mud, harshness and level, each in a plain sentence with a gentle setting. *The mix* looks for areas that stick out. Nothing changes until you press Apply, and Undo takes it back. A microphone that is not bright is never called a fault, and a clean recording gets "Nothing needed".
 
-**Characters** are whole-chain presets, the first tab of the list. Loading one sets Tone, Voice, Effects and Finish. It leaves alone what belongs to the recording, the song or the delivery: Clean, key and scale, A4, engine, loudness target and ceiling. The sound fades out for a moment while it changes. Voice and Music are the other two tabs.
+**Characters** are whole-chain presets, the first tab of the list. Loading one sets Tone, Voice, Effects and Finish. It leaves alone what belongs to the recording, the song or the delivery: Clean, key and scale, A4, engine, loudness target and ceiling. The sound fades out for a moment while it changes. Studio and Music are the other two tabs.
+
+**Your own presets** go in the Mine tab: press Save, type a name. Each holds every setting, Clean and the learned noise included. They are small files outside the plug-in (`%APPDATA%\Qbot Audio\VOCULATOR\Presets` on Windows, `~/Library/Audio/Presets/Qbot Audio/VOCULATOR` on a Mac), so an update leaves them alone. Help > My presets folder opens the place. **Lock**, beside the section's on switch, keeps that section as you set it whatever preset you load. "(changed)" after a preset's name means that something has moved since it was loaded.
+
+**What a project keeps:** every setting, both A and B, the locks, the learned noise, the preset's name, and the window's size, page and tabs. The Tone lesson works on a cleared EQ, but never saves it: the project keeps your own EQ, and gets it back when the lesson ends.
 
 ## Delay
 
@@ -72,7 +76,8 @@ The files without `juce` in them (`*.h` for sound) are plain C++ and can be test
 | `voice_check_test` | Ask: clean speech gets nothing, each added fault is named |
 | `VoculatorTests audio`, `structure` | The whole plug-in: at rest, delay, presets, clicks, saving, memory requests, processor load, buses |
 | `VoculatorTests characters <speech.wav>` | Every Character: settings, loudness on speech, nothing left over, the notes it plays, clicks when changing |
-| `VoculatorTests midi`, `mouse` | The MIDI TEST note; the window driven by mouse events |
+| `VoculatorTests keeping` | Settings survive saving, loading, closing the window, the lesson, locks, presets, A/B and new sample rates |
+| `VoculatorTests midi`, `mouse` | The MIDI test note; the window driven by mouse events |
 | `VoculatorHostTest <plug-in>` | The built plug-in in a real host: saving 40 times, sample rates, block sizes, buses, 50 windows, 12 copies |
 | `VoculatorTests shots <folder>` | Pictures of every page |
 | `make_voice` | Not a test: writes made-up speech for machines without a recording |
@@ -101,4 +106,4 @@ The maker name in the plug-in, "Qbot Audio", its codes and the parameter ids are
 
 ## MIDI
 
-The plug-in has a MIDI output. Only the MIDI TEST button uses it so far: it sends one short A2.
+The plug-in has a MIDI output. Only the MIDI test button, under Help, uses it so far: it sends one short A2.

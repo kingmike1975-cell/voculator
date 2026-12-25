@@ -33,7 +33,7 @@ function Test ([string] $name, [string] $exe, [string[]] $with, [int] $minutes =
 Push-Location $Results; & "$sound/make_voice.exe" 48000; $made = $LASTEXITCODE; Pop-Location; if ($made -ne 0) { throw "make_voice failed" }
 foreach ($rate in 44100, 48000, 96000) { foreach ($t in "fx_test", "tone_test", "clean_test", "voice_test", "whisper_test") { Test "$t`_$rate" "$sound/$t.exe" @("$rate") } }
 Test "voice_bench" "$sound/voice_bench.exe" @("48000")
-foreach ($t in "audio", "structure", "midi", "mouse") { Test $t $whole @($t) }
+foreach ($t in "audio", "structure", "midi", "mouse", "keeping") { Test $t $whole @($t) }
 Test "characters" $whole @("characters", "speech_48000.wav")
 Test "shots" $whole @("shots", "pictures")
 Test "host" $hosted @($plugin)

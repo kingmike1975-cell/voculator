@@ -72,7 +72,7 @@ void Knob::mouseUp (const MouseEvent&) { if (dragging) { param->endChangeGesture
 void Knob::mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w)
 {
     if (param == nullptr || ! isEnabled()) return; const auto t = Time::getMillisecondCounter(); if (t - lastWheel > 600) proc.mark(); lastWheel = t;
-    param->setValueNotifyingHost (jlimit (0.0f, 1.0f, param->getValue() + (w.isReversed ? -1 : 1) * (w.deltaY + w.deltaX) * 0.12f)); if (onTouch) onTouch();
+    Processor::tap (*param, jlimit (0.0f, 1.0f, param->getValue() + (w.isReversed ? -1 : 1) * (w.deltaY + w.deltaX) * 0.12f)); if (onTouch) onTouch();
 }
 void Knob::mouseDoubleClick (const MouseEvent&)
 {
@@ -97,7 +97,7 @@ ListButton::ListButton (Processor& p, RangedAudioParameter* q, const String& l, 
     onClick = [this]
     {
         PopupMenu m; m.addSectionHeader (label); const int now = from (param->getValue()); for (int k = 0; k < names.size(); ++k) m.addItem (k + 1, names[k], true, k == now);
-        m.showMenuAsync (PopupMenu::Options().withTargetComponent (*this).withParentComponent (getTopLevelComponent()), [safe = SafePointer<ListButton> (this)] (int r) { if (safe != nullptr && r > 0) { safe->proc.mark(); safe->param->setValueNotifyingHost (safe->to (r - 1)); if (safe->onTouch) safe->onTouch(); } });
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (*this).withParentComponent (getTopLevelComponent()), [safe = SafePointer<ListButton> (this)] (int r) { if (safe != nullptr && r > 0) { safe->proc.mark(); Processor::tap (*safe->param, safe->to (r - 1)); if (safe->onTouch) safe->onTouch(); } });
     };
 }
 void ListButton::tick() { const int n = jlimit (0, names.size() - 1, from (param->getValue())); if (n != shown) { shown = n; setButtonText (names[n]); } }
@@ -142,55 +142,84 @@ void Switcher::paint (Graphics& g)
 PresetPanel::PresetPanel (Processor& p) : proc (p), list (*this)
 {
     addAndMakeVisible (view); view.setViewedComponent (&list, false); view.setScrollBarsShown (true, false); view.setScrollBarThickness (9);
-    for (auto* b : { &whole, &sound, &master }) { addAndMakeVisible (b); b->setClickingTogglesState (false); }
-    whole.onClick = [this] { which = 0; refresh(); }; sound.onClick = [this] { which = 1; refresh(); }; master.onClick = [this] { which = 2; refresh(); }; whole.setTooltip ("Complete voices. Sets every section except Clean, and keeps your key."); sound.setTooltip ("Microphones, field recordings and finished voices. Sets Tone and Finish."); master.setTooltip ("Presets for finished music, kept from Qbot.");
+    for (auto* b : { &whole, &sound, &master, &own }) { addAndMakeVisible (b); b->setClickingTogglesState (false); }
+    whole.onClick = [this] { pick (0); }; sound.onClick = [this] { pick (1); }; master.onClick = [this] { pick (2); }; own.onClick = [this] { pick (3); }; own.setTooltip ("Presets you saved. Each one holds every setting, Clean included.");
+    addChildComponent (title); title.setFont (font (14.5f)); title.setJustification (Justification::centredLeft); title.setIndents (8, 0); title.setTextToShowWhenEmpty ("Name it", theme (1).dim); title.setTitle ("Name of your preset"); title.setInputRestrictions (60); title.onTextChange = [this] { lampSave(); }; title.onReturnKey = [this] { saveNow(); }; addChildComponent (save); save.onClick = [this] { saveNow(); }; whole.setTooltip ("Complete voices. Sets every section except Clean, and keeps your key."); sound.setTooltip ("Microphones, field recordings and finished voices. Sets Tone and Finish."); master.setTooltip ("Presets for finished music, kept from Qbot.");
     addAndMakeVisible (stack); stack.setClickingTogglesState (true); stack.setTooltip ("On: a preset joins the bands you already have. Off: it replaces them.");
     addAndMakeVisible (search); search.setFont (font (14.5f)); search.setJustification (Justification::centredLeft); search.setIndents (8, 0); search.setTextToShowWhenEmpty ("Search presets", theme (1).dim); search.onTextChange = [this] { build(); }; search.setTitle ("Search presets");
     search.onEscapeKey = [this] { search.clear(); build(); };
-    which = proc.currentPreset < 0 ? 0 : shelfOf (proc.currentPreset);
+    which = proc.currentOwn.isNotEmpty() ? 3 : proc.currentPreset >= 0 ? shelfOf (proc.currentPreset) : jlimit (0, 3, proc.view ("shelf", 0));
+}
+void PresetPanel::pick (int shelf_) { which = shelf_; proc.setView ("shelf", which); refresh(); }
+void PresetPanel::lampSave() { const bool there = mine.contains (title.getText().trim(), true); save.setButtonText (there ? "Replace" : "Save"); save.setEnabled (title.getText().trim().isNotEmpty()); }
+void PresetPanel::askName() { if (which != 3) pick (3); title.setText (proc.currentOwn, false); lampSave(); title.grabKeyboardFocus(); title.selectAll(); }
+void PresetPanel::saveNow()
+{
+    const auto n = title.getText().trim(); if (n.isEmpty()) return; const bool ok = proc.saveOwn (n); title.setText (ok ? String() : n, false); title.setTextToShowWhenEmpty (ok ? "Saved" : "Could not save there", dim); title.giveAwayKeyboardFocus(); search.clear(); refresh(); if (ok) reveal();
 }
 
 void PresetPanel::refresh()
 {
-    stack.setVisible (proc.page == TonePageId && which > 0); int k = 0; for (auto* b : { &whole, &sound, &master }) b->setToggleState (which == k++, dontSendNotification);
-    use (proc.page); search.setTextToShowWhenEmpty ("Search presets", dim); search.applyColourToAllText (look::text); resized(); build(); view.setViewPosition (0, 0);
+    stack.setVisible (proc.page == TonePageId && (which == 1 || which == 2)); title.setVisible (which == 3); save.setVisible (which == 3); int k = 0; for (auto* b : { &whole, &sound, &master, &own }) b->setToggleState (which == k++, dontSendNotification);
+    use (proc.page); search.setTextToShowWhenEmpty ("Search presets", dim); search.applyColourToAllText (look::text); title.applyColourToAllText (look::text); resized(); build(); view.setViewPosition (0, 0);
 }
 
 void PresetPanel::build()
 {
-    rows.clear(); const auto q = search.getText().trim();
+    rows.clear(); mine = Processor::ownPresets(); lampSave(); const auto q = search.getText().trim();
     int y = 0; String group; const float width = (float) jmax (100, view.getWidth() - 12);
-    for (int i = shelf (which).first; i < shelf (which).second; ++i)
+    // With a search every shelf is looked through, so nobody has to know where a preset lives
+    for (int s = 0; s < 4; ++s)
     {
-        const auto& p = presets()[(size_t) i];
-        if (q.isNotEmpty() && ! (String (p.name) + " " + p.note + " " + p.group).containsIgnoreCase (q)) continue;
-        if (group != p.group) { group = p.group; rows.push_back ({ y, 30, -1, group }); y += 30; }
-        const int h = jmax (46, 27 + (int) std::ceil (paragraphHeight (p.note, width - 76, 13.0f)) + 6); rows.push_back ({ y, h, i, {} }); y += h;
+        if (q.isEmpty() ? s != which : s == 3 && mine.isEmpty()) continue;
+        if (s == 3) { bool first = true; for (int i = 0; i < mine.size(); ++i) if (q.isEmpty() || mine[i].containsIgnoreCase (q)) { if (first) { rows.push_back ({ y, 30, -1, -1, "Mine" }); y += 30; first = false; } rows.push_back ({ y, 34, -1, i, {} }); y += 34; } continue; }
+        for (int i : onShelf (s))
+        {
+            const auto& p = presets()[(size_t) i]; const String heading = String (p.group) == "Voice" ? "Sung in a mix" : p.group;
+            if (q.isNotEmpty() && ! (String (p.name) + " " + p.note + " " + heading).containsIgnoreCase (q)) continue;
+            if (group != heading) { group = heading; rows.push_back ({ y, 30, -1, -1, group }); y += 30; }
+            const int h = jmax (46, 27 + (int) std::ceil (paragraphHeight (p.note, width - 76, 13.0f)) + 6); rows.push_back ({ y, h, i, -1, {} }); y += h;
+        }
     }
-    list.setSize ((int) width, jmax (y, 60)); list.repaint();
+    list.setSize ((int) width, jmax (y, 90)); list.repaint();
 }
 
-void PresetPanel::reveal() { const int c = proc.currentPreset; if (c < 0) return; if (shelfOf (c) != which) { which = shelfOf (c); refresh(); } for (auto& r : rows) if (r.preset == c && (r.y < view.getViewPositionY() || r.y + r.h > view.getViewPositionY() + view.getHeight())) view.setViewPosition (0, r.y - view.getHeight() / 3); list.repaint(); }
+bool PresetPanel::isLoaded (const Row& r) const { return r.own >= 0 ? proc.currentOwn == mine[r.own] : r.preset >= 0 && proc.currentPreset == r.preset; }
+void PresetPanel::reveal()
+{
+    if (proc.presetTitle().isEmpty()) return; const int s = proc.currentOwn.isNotEmpty() ? 3 : shelfOf (proc.currentPreset); if (s != which && search.isEmpty()) pick (s);
+    for (auto& r : rows) if (isLoaded (r) && (r.y < view.getViewPositionY() || r.y + r.h > view.getViewPositionY() + view.getHeight())) view.setViewPosition (0, r.y - view.getHeight() / 3); list.repaint();
+}
 void PresetPanel::paint (Graphics&) {}
 void PresetPanel::resized()
 {
     auto r = getLocalBounds();
-    { auto t = r.removeFromTop (34); const int w = t.getWidth(); whole.setBounds (t.removeFromLeft (w * 42 / 100)); sound.setBounds (t.removeFromLeft (w * 28 / 100)); master.setBounds (t); r.removeFromTop (4); } if (stack.isVisible()) { stack.setBounds (r.removeFromBottom (34)); r.removeFromBottom (4); }
+    { auto t = r.removeFromTop (34); const int w = t.getWidth(); whole.setBounds (t.removeFromLeft (w * 35 / 100)); sound.setBounds (t.removeFromLeft (w * 23 / 100)); master.setBounds (t.removeFromLeft (w * 22 / 100)); own.setBounds (t); r.removeFromTop (4); } if (stack.isVisible()) { stack.setBounds (r.removeFromBottom (34)); r.removeFromBottom (4); }
+    if (title.isVisible()) { auto t = r.removeFromBottom (32); r.removeFromBottom (4); save.setBounds (t.removeFromRight (84)); title.setBounds (t.reduced (2, 1)); }
     search.setBounds (r.removeFromTop (30).reduced (2, 0)); r.removeFromTop (6); view.setBounds (r); build();
 }
 
-void PresetPanel::List::mouseMove (const MouseEvent& e) { int h = -1; for (auto& r : owner.rows) if (r.preset >= 0 && e.y >= r.y && e.y < r.y + r.h) h = r.preset; if (h != hover) { hover = h; repaint(); } setMouseCursor (h >= 0 ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor); }
-void PresetPanel::List::mouseUp (const MouseEvent& e) { if (e.getDistanceFromDragStart() > 6) return; for (auto& r : owner.rows) if (r.preset >= 0 && e.y >= r.y && e.y < r.y + r.h && owner.onLoad) owner.onLoad (r.preset); repaint(); }
+int PresetPanel::List::rowAt (int y) const { for (int i = 0; i < (int) owner.rows.size(); ++i) if (auto& r = owner.rows[(size_t) i]; (r.preset >= 0 || r.own >= 0) && y >= r.y && y < r.y + r.h) return i; return -1; }
+void PresetPanel::List::mouseMove (const MouseEvent& e) { const int h = rowAt (e.y); if (h != hover) { hover = h; repaint(); } setMouseCursor (h >= 0 ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor); }
+void PresetPanel::List::mouseUp (const MouseEvent& e)
+{
+    const int i = rowAt (e.y); if (e.getDistanceFromDragStart() > 6 || i < 0) return; const auto r = owner.rows[(size_t) i];
+    if (r.own < 0) { if (owner.onLoad) owner.onLoad (r.preset); repaint(); return; }
+    const auto n = owner.mine[r.own]; if (! e.mods.isPopupMenu()) { if (owner.onOwn) owner.onOwn (n); repaint(); return; }
+    PopupMenu m; m.addSectionHeader (n); m.addItem (1, "Load"); m.addItem (2, "Replace with what I have now"); m.addItem (3, "Move to the bin");
+    m.showMenuAsync (PopupMenu::Options().withMousePosition().withParentComponent (getTopLevelComponent()), [safe = SafePointer<List> (this), n] (int k) { if (safe == nullptr || k <= 0) return; auto& o = safe->owner; if (k == 1 && o.onOwn) o.onOwn (n); if (k == 2) o.proc.saveOwn (n); if (k == 3) o.proc.deleteOwn (n); o.build(); });
+}
 void PresetPanel::List::paint (Graphics& g)
 {
     use (*this); const auto clip = g.getClipBounds();
-    if (owner.rows.empty()) { g.setColour (dim); g.setFont (font (14)); g.drawText ("Nothing matches that", getLocalBounds(), Justification::centred); return; }
+    if (owner.rows.empty()) { g.setColour (dim); g.setFont (font (14)); if (owner.which == 3 && owner.search.isEmpty()) paragraph (g, "Nothing saved yet. Set things up the way you like, type a name below and press Save. Your presets stay on this computer through updates, and every project can use them.", getLocalBounds().toFloat().reduced (8, 6), 14, dim); else g.drawText ("Nothing matches that", getLocalBounds(), Justification::centred); return; }
     for (auto& r : owner.rows)
     {
         if (r.y + r.h < clip.getY() || r.y > clip.getBottom()) continue; auto b = Rect (0, (float) r.y, (float) getWidth(), (float) r.h);
+        const bool on = owner.isLoaded (r), over = hover >= 0 && &r == &owner.rows[(size_t) jmin (hover, (int) owner.rows.size() - 1)]; if (r.own >= 0) { if (on || over) { g.setColour (line.withAlpha (on ? 0.26f : 0.12f)); g.fillRect (b.reduced (0, 1)); } drawEye (g, { 22, b.getCentreY() }, 7, eye, on ? 0.9f : 0.3f); g.setColour (on ? Colours::white : look::text); g.setFont (font (14.5f, on)); g.drawFittedText (owner.mine[r.own], Rectangle<int> (42, r.y, getWidth() - 46, r.h), Justification::centredLeft, 1, 0.8f); continue; }
         if (r.preset < 0) { g.setColour (line); g.setFont (font (15, true)); g.drawText (r.title, b.withTrimmedLeft (4).withTrimmedBottom (3), Justification::bottomLeft); continue; }
-        const auto& p = presets()[(size_t) r.preset]; const bool on = owner.proc.currentPreset == r.preset;
-        if (on || hover == r.preset) { g.setColour (line.withAlpha (on ? 0.26f : 0.12f)); g.fillRect (b.reduced (0, 1)); }
+        const auto& p = presets()[(size_t) r.preset];
+        if (on || over) { g.setColour (line.withAlpha (on ? 0.26f : 0.12f)); g.fillRect (b.reduced (0, 1)); }
         thumb (g, Rect (4, b.getY() + 7, 58, 28), p);
         g.setColour (on ? Colours::white : look::text); g.setFont (font (14.5f, on)); g.drawFittedText (p.name, Rectangle<int> (70, r.y + 5, getWidth() - 74, 18), Justification::left, 1, 0.8f);
         paragraph (g, p.note, Rect (70, b.getY() + 25, b.getWidth() - 76, b.getHeight() - 26), 13, dim);
@@ -246,30 +275,44 @@ const std::vector<Lesson::Step>& Lesson::steps() const
 
 Lesson::Lesson (Processor& p, Display& d) : proc (p), display (d)
 {
-    for (auto* b : { &back, &next, &sound }) addAndMakeVisible (b);
+    for (auto* b : { &back, &next, &sound, &begin, &midi, &folder }) addAndMakeVisible (b); begin.strong = true; begin.onClick = [this] { start(); };
+    midi.setTooltip ("Sends one short A2 note out of the plug-in, to check that Cubase can record MIDI from it."); midi.onClick = [this] { proc.midiTest.press(); };
+    folder.setTooltip ("Opens the folder with the presets you saved, to copy or share them."); folder.onClick = [] { auto f = Processor::ownFolder(); f.createDirectory(); f.revealToUser(); };
     back.onClick = [this] { go (at - 1); }; next.onClick = [this] { if (at + 1 >= (int) steps().size()) { stop(); if (onEnd) onEnd(); } else go (at + 1); };
     sound.setClickingTogglesState (true); sound.onClick = [this] { proc.demo = sound.getToggleState(); };
     sound.setTooltip ("Replaces your track with a short built-in loop until the lesson ends.");
 }
-void Lesson::start() { if (running) return; page = proc.page; saved = proc.snapshot(); running = true; if (page == TonePageId) { proc.setValue ("eq_on", 1); for (int i = 0; i < numBands; ++i) proc.setField (i, Processor::Used, 0); proc.setValue ("amount", 100); display.select (-1); } go (0); }
+void Lesson::start() { if (running) return; page = proc.page; running = true; if (page == TonePageId) { proc.beginPractice(); display.select (-1); } go (0); resized(); }
 void Lesson::stop()
 {
     if (! running) return; running = false; proc.demo = false; proc.compare = false; sound.setToggleState (false, dontSendNotification);
-    if (page == TonePageId) proc.restore (saved);         // the exercise bands go, the user's settings return
-    display.select (-1);
+    proc.endPractice(); display.select (-1); resized(); repaint();         // the exercise bands go, the user's EQ returns, everything else stays
 }
 void Lesson::go (int i) { at = jlimit (0, (int) steps().size() - 1, i); passed = false; for (int k = 0; k < numBands; ++k) base[(size_t) k] = proc.band (k); baseCompare = proc.compare; back.setEnabled (at > 0); next.setButtonText (at + 1 == (int) steps().size() ? "Finish" : "Next"); repaint(); }
 void Lesson::tick()
 {
-    if (! running) return; const auto& s = steps()[(size_t) at];
+    if (! running) return; if (page == TonePageId && ! proc.practising()) { stop(); return; }          // a preset or a project was loaded meanwhile
+    const auto& s = steps()[(size_t) at];
     for (int k = 0; k < numBands; ++k) if (auto b = proc.band (k); b.used && ! base[(size_t) k].used) base[(size_t) k] = b;       // measure a new band from where it began
     if (s.done && ! passed && s.done (*this)) { passed = true; repaint(); }
     if (next.strong != (passed || ! s.done)) { next.strong = passed || ! s.done; next.repaint(); }
 }
-void Lesson::resized() { auto r = getLocalBounds().reduced (4); auto b = r.removeFromBottom (36); back.setBounds (b.removeFromLeft (b.getWidth() / 2)); next.setBounds (b); r.removeFromBottom (4); sound.setBounds (r.removeFromBottom (36)); }
+void Lesson::resized()
+{
+    for (auto* b : { &back, &next, &sound }) b->setVisible (running); for (auto* b : { &begin, &midi, &folder }) b->setVisible (! running); auto r = getLocalBounds().reduced (4);
+    if (! running) { for (auto* b : { &folder, &midi }) { b->setBounds (r.removeFromBottom (34)); r.removeFromBottom (4); } begin.setBounds (r.removeFromTop (38)); return; }
+    auto b = r.removeFromBottom (36); back.setBounds (b.removeFromLeft (b.getWidth() / 2)); next.setBounds (b); r.removeFromBottom (4); sound.setBounds (r.removeFromBottom (36));
+}
 void Lesson::paint (Graphics& g)
 {
-    use (*this); if (! running) return; const auto& s = steps()[(size_t) at]; auto r = getLocalBounds().toFloat().reduced (8, 6);
+    use (*this);
+    if (! running)
+    {
+        auto r = getLocalBounds().toFloat().reduced (8, 6).withTrimmedTop (48).withTrimmedBottom (78); const String what (theme (proc.page).name); auto foot = r.removeFromBottom (18);
+        paragraph (g, "A short tour of the " + what + " page" + (proc.page == TonePageId ? ", with a practice sound. It clears the EQ to practise on. Your own EQ comes back when you finish or leave, and your project keeps your EQ throughout." : ". It changes nothing."), r, 15, text);
+        g.setColour (dim); g.setFont (font (13)); g.drawText ("VOCULATOR " JucePlugin_VersionString, foot, Justification::centredLeft); return;
+    }
+    const auto& s = steps()[(size_t) at]; auto r = getLocalBounds().toFloat().reduced (8, 6);
     auto dots = r.removeFromTop (14); for (size_t i = 0; i < steps().size(); ++i) { g.setColour ((int) i <= at ? line : wire); g.fillPath (ngon ({ dots.getX() + 5 + (float) i * 16, dots.getCentreY() }, (int) i == at ? 5.5f : 3.5f, 8)); }
     r.removeFromTop (8); g.setColour (Colours::white); g.setFont (font (18, true)); g.drawText (s.title, r.removeFromTop (24), Justification::left); r.removeFromTop (4);
     const float h = paragraphHeight (s.body, r.getWidth(), 15); paragraph (g, s.body, r.withHeight (h + 4), 15, text);

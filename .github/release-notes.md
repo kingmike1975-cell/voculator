@@ -1,6 +1,16 @@
 VOCULATOR is a voice effects suite for Cubase: clean-up, EQ and compression, pitch and autotune, a vocoder, and a rack of delays, reverbs, filters and stranger things.
 
-**This is an early version.** It passes automatic plug-in checks on Windows, but it has not been tried in Cubase on Windows yet. Try it on a copy of a project first.
+**This is an early version.** It passes automatic plug-in checks on Windows. Try it on a copy of a project first.
+
+## New in 0.2.0
+
+- **Settings no longer reset.** The Lesson tab used to clear the EQ the moment it was opened, then put back every old setting when you left it. A project saved in between kept the cleared version. The lesson now has its own start button, only ever touches the EQ, and is never saved.
+- Projects also keep the other half of A/B, the window size and the open tabs. Undo can no longer bring settings from one project into another.
+- **Save your own presets**, in the new Mine tab. They survive updates.
+- **Lock** a section, and presets leave it as you set it.
+- Going back to an effect you swapped out brings back its settings. A preset you have changed says so.
+- 27 new Characters and 12 new presets for microphones and finished voices.
+- Projects made with 0.1.0 open as before. To update, replace the old folder.
 
 **You need** 64-bit Windows 10 or later and Cubase.
 

@@ -35,7 +35,7 @@ private:
 class SwitchButton : public HexButton
 {
 public:
-    SwitchButton (Processor& p, juce::RangedAudioParameter* q, const juce::String& text, const juce::String& tip) : HexButton (text), proc (p), param (q) { setTooltip (tip); onClick = [this] { proc.mark(); param->setValueNotifyingHost (param->getValue() > 0.5f ? 0.0f : 1.0f); if (onTouch) onTouch(); }; }
+    SwitchButton (Processor& p, juce::RangedAudioParameter* q, const juce::String& text, const juce::String& tip) : HexButton (text), proc (p), param (q) { setTooltip (tip); onClick = [this] { proc.mark(); Processor::tap (*param, param->getValue() > 0.5f ? 0.0f : 1.0f); if (onTouch) onTouch(); }; }
     void tick() { setToggleState (param->getValue() > 0.5f, juce::dontSendNotification); }
     std::function<void()> onTouch;
 private:
@@ -55,7 +55,7 @@ class MixBar : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     explicit MixBar (Processor& p) : proc (p) { setTitle ("Section mix"); setMouseCursor (juce::MouseCursor::LeftRightResizeCursor); setTooltip ("How much of this section you hear. Double-click for 100%."); }
-    void paint (juce::Graphics&) override; void mouseDown (const juce::MouseEvent&) override; void mouseDrag (const juce::MouseEvent&) override; void mouseUp (const juce::MouseEvent&) override; void mouseDoubleClick (const juce::MouseEvent&) override { proc.mark(); param()->setValueNotifyingHost (1); repaint(); }
+    void paint (juce::Graphics&) override; void mouseDown (const juce::MouseEvent&) override; void mouseDrag (const juce::MouseEvent&) override; void mouseUp (const juce::MouseEvent&) override; void mouseDoubleClick (const juce::MouseEvent&) override { proc.mark(); Processor::tap (*param(), 1); repaint(); }
     void tick() { if (param()->getValue() != shown) { shown = param()->getValue(); repaint(); } }
 private:
     juce::RangedAudioParameter* param() const { return proc.state.getParameter (Processor::mixId (proc.page)); }
@@ -88,6 +88,7 @@ private:
     Processor& proc; int hover = -1;
 };
 
+// Presets: characters, studio (microphones and finished voices), music, and the user's own. The name box saves what is set now.
 class PresetPanel : public juce::Component
 {
 public:
@@ -96,24 +97,25 @@ public:
     void paint (juce::Graphics&) override;
     void refresh();                                    // after a page change
     void reveal();                                     // scroll to the loaded preset
-    std::function<void (int)> onLoad;
-    bool stacking() const { return stack.getToggleState(); }
+    std::function<void (int)> onLoad; std::function<void (const juce::String&)> onOwn;
+    void askName();                                    // opens Mine, ready to type a name
+    int shelfShown() const { return which; } bool stacking() const { return stack.getToggleState(); }
 private:
     struct List : juce::Component
     {
         explicit List (PresetPanel& o) : owner (o) {}
         void paint (juce::Graphics&) override; void mouseMove (const juce::MouseEvent&) override; void mouseExit (const juce::MouseEvent&) override { hover = -1; repaint(); }
-        void mouseUp (const juce::MouseEvent&) override;
+        void mouseUp (const juce::MouseEvent&) override; int rowAt (int y) const;
         PresetPanel& owner; int hover = -1;
     };
-    struct Row { int y, h, preset; juce::String title; };
-    void build();
-    Processor& proc; List list; juce::Viewport view; std::vector<Row> rows;
-    HexButton whole { "Characters" }, sound { "Voice" }, master { "Music" }, stack { "Add on top" }; juce::TextEditor search; int which = 0;
+    struct Row { int y, h, preset, own; juce::String title; };         // preset: in the built-in list; own: in mine; neither: a heading
+    void build(); void pick (int shelf); bool isLoaded (const Row&) const; void lampSave(); void saveNow();
+    Processor& proc; List list; juce::Viewport view; std::vector<Row> rows; juce::StringArray mine;
+    HexButton whole { "Characters" }, sound { "Studio" }, master { "Music" }, own { "Mine" }, stack { "Add on top" }, save { "Save" }; juce::TextEditor search, title; int which = 0;
     friend struct List;
 };
 
-// The robot explains: one step at a time, most of them hands-on.
+// The robot explains: one step at a time, most of them hands-on. Opening the Help tab changes nothing; the lesson begins with its own button.
 class Lesson : public juce::Component
 {
 public:
@@ -129,8 +131,10 @@ public:
 private:
     const std::vector<Step>& steps() const;
     void go (int);
-    Processor& proc; Display& display; int at = 0, page = 0; bool passed = false; Processor::Snapshot saved; std::array<Band, numBands> base; bool baseCompare = false;
+    Processor& proc; Display& display; int at = 0, page = 0; bool passed = false; std::array<Band, numBands> base; bool baseCompare = false;
     HexButton back { "Back" }, next { "Next" }, sound { "Play practice sound" };
+public:
+    HexButton begin { "Start the lesson" }, midi { "MIDI test" }, folder { "My presets folder" };
 };
 
 // Ask Voculator: listens, then lists what it heard with a fix for each.

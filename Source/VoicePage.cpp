@@ -64,8 +64,9 @@ VoicePage::VoicePage (Processor& p) : PageView (p, VoicePageId), pic (p)
     for (size_t i = 0; i < modules.size(); ++i)
     {
         tabs.push_back (std::make_unique<HexButton> (modules[i].name)); auto& t = *tabs.back(); addAndMakeVisible (t); t.setTooltip ("Click to see it. Click again to switch it on or off.");
-        t.onClick = [this, i] { if (module != (int) i) return showModule ((int) i); auto* id = modules[i].onId; proc.mark(); proc.setValue (id, proc.flag (id) ? 0.0f : 1.0f); if (proc.flag (id)) proc.setValue ("voice_on", 1); };
+        t.onClick = [this, i] { if (module != (int) i) return showModule ((int) i); auto* id = modules[i].onId; proc.mark(); Processor::tap (*proc.state.getParameter (id), proc.flag (id) ? 0.0f : 1.0f); if (proc.flag (id)) proc.setValue ("voice_on", 1); };
     }
+    module = jlimit (0, (int) modules.size() - 1, p.view ("voiceTab", 0));
 }
 void VoicePage::tick()
 {

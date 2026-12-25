@@ -84,6 +84,9 @@ public:
     void beginDrag (int i, Field f) { param (i, f)->beginChangeGesture(); }
     void endDrag (int i, Field f) { param (i, f)->endChangeGesture(); }
 
+    // One finished change from a button, a list or the wheel. The host hears it as a complete move, so it can record it.
+    static void tap (juce::RangedAudioParameter& p, float normalised) { p.beginChangeGesture(); p.setValueNotifyingHost (normalised); p.endChangeGesture(); }
+
     // Undo works on whole snapshots. Call mark() just before a change.
     void mark();
     bool undo();
@@ -98,8 +101,28 @@ public:
     bool isB() const { return slotB; }
 
     void loadPreset (int index, bool addToCurrent); void startCharacter();
-    int currentPreset = -1;
+    int currentPreset = -1;                           // in the built-in list; -1 for none, or for one of the user's own
+    juce::String currentOwn;                          // the user's own preset, by name
+    juce::String presetTitle() const;                 // empty when nothing was loaded
+    bool edited() const;                              // has anything moved since the preset was loaded or saved?
     int page = TonePageId;
+
+    // The user's own presets: one small file each, holding every setting. They live outside the plug-in, so updates and reinstalls leave them alone.
+    static juce::File ownFolder(); static inline juce::File ownFolderForTests;
+    static juce::StringArray ownPresets();
+    bool saveOwn (const juce::String& name); bool loadOwn (const juce::String& name); bool deleteOwn (const juce::String& name);
+
+    // A locked section stays as it is whatever preset is loaded
+    bool locked (int page_) const { return (locks >> page_ & 1) != 0; }
+    void setLocked (int page_, bool);
+    static int sectionOf (const juce::String& parameterId);      // -1 for bypass
+
+    // The lesson clears the EQ to practise on. Until it ends, saving a project saves the user's own settings, and ending it puts back the EQ and nothing else.
+    void beginPractice(); void endPractice(); bool practising() const { return ! practice.empty(); }
+
+    // What the window looked like, kept with the project
+    int view (const char* id, int otherwise) const { return (int) state.state.getProperty (id, otherwise); }
+    void setView (const char* id, int v) { state.state.setProperty (id, v, nullptr); }
     float value (const char* id) const { return state.getRawParameterValue (id)->load(); }
     void setValue (const char* id, float v);
     bool flag (const char* id) const { return value (id) > 0.5f; }
@@ -114,6 +137,7 @@ public:
     int slotType (int slot) const { return juce::roundToInt (slotValue (slot, SlotType)); }
     void setSlot (int slot, int field, float value);
     void setSlotType (int slot, int type);                                     // with that effect's starting values
+    void swapEffect (int slot, int type);                                      // the same, but one that was in this slot before returns as you left it
     int addEffect (int type);                                                  // first empty slot, at the end; -1 when full
     void moveSlot (int slot, int place);                                       // place counts from 0
     std::array<int, numSlots> rackOrder() const { return Rack::sorted (rackSettings()); }
@@ -206,8 +230,14 @@ private:
     Band soloShape; int soloNow = -1;
     double soloMix = 0, compareMix = 0, bypassMix = 0, outGain = 1, dryGain = 1, energyIn = 0, energyOut = 0, energyRaw = 0;
     std::atomic<double> fs { 48000.0 };
-    std::vector<Snapshot> undos, redos;
-    Snapshot other; bool slotB = false;
+    struct Moment { Snapshot s; int preset = -1; juce::String own; Snapshot asLoaded; };       // the settings, and what the header said about them
+    Moment moment() const { return { snapshot(), currentPreset, currentOwn, asLoaded }; } void restore (const Moment&);
+    void loaded (int preset, const juce::String& own) { currentPreset = preset; currentOwn = own; asLoaded = snapshot(); }
+    void changed() { updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true)); }       // for what is saved but is not a parameter
+    std::unique_ptr<juce::XmlElement> pack (const char* tag, const Snapshot&) const; Snapshot unpack (const juce::XmlElement&) const;
+    void readSpaces();
+    std::vector<Moment> undos, redos; Moment other; bool slotB = false; Snapshot asLoaded, practice; size_t practiceMark = 0; int locks = 0;
+    std::array<std::map<int, std::array<float, numFxKnobs + 2>>, numSlots> lastUsed;          // knobs, mix and level of effects that were swapped out
 
     juce::Random rng; std::array<double, 7> pink {}; juce::int64 demoPos = 0; std::array<double, 4> phase {}; double demoLp = 0;
 };

@@ -42,7 +42,7 @@ public:
     void tick() override; void resized() override; void paint (juce::Graphics&) override; look::Rect spot (int) const override;
     void setView (int v) { view = v; resized(); } int view = 1;             // 0 spectrum, 1 both, 2 scope
     Display display; Scope scope; CompPic compPic; WarmPic warmPic; MorePic bassPic, bandsPic, densePic, excPic;
-    void showModule (int i) { module = i; resized(); repaint(); } int module = 0; std::vector<Module> modules;
+    void showModule (int i) { module = juce::jlimit (0, (int) modules.size() - 1, i); proc.setView ("toneTab", module); resized(); repaint(); } int module = 1; std::vector<Module> modules;       // in the order the sound passes through them
 private:
     struct Shape : HexButton
     {
@@ -107,7 +107,7 @@ class VoicePage : public PageView
 public:
     explicit VoicePage (Processor&);
     void tick() override; void resized() override; void paint (juce::Graphics&) override; look::Rect spot (int) const override;
-    void showModule (int i) { module = i; resized(); repaint(); } int module = 0; std::vector<Module> modules; TunePic pic;
+    void showModule (int i) { module = juce::jlimit (0, (int) modules.size() - 1, i); proc.setView ("voiceTab", module); resized(); repaint(); } int module = 0; std::vector<Module> modules; TunePic pic;
 private:
     std::vector<juce::Component*> tune, body; std::vector<std::unique_ptr<HexButton>> tabs; juce::Rectangle<int> top, mid, low; int shownFor = -1;
 };
