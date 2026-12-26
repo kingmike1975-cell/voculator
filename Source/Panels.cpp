@@ -144,13 +144,14 @@ PresetPanel::PresetPanel (Processor& p) : proc (p), list (*this)
     addAndMakeVisible (view); view.setViewedComponent (&list, false); view.setScrollBarsShown (true, false); view.setScrollBarThickness (9);
     for (auto* b : { &whole, &sound, &master, &own }) { addAndMakeVisible (b); b->setClickingTogglesState (false); }
     whole.onClick = [this] { pick (0); }; sound.onClick = [this] { pick (1); }; master.onClick = [this] { pick (2); }; own.onClick = [this] { pick (3); }; own.setTooltip ("Presets you saved. Each one holds every setting, Clean included.");
-    addChildComponent (title); title.setFont (font (14.5f)); title.setJustification (Justification::centredLeft); title.setIndents (8, 0); title.setTextToShowWhenEmpty ("Name it", theme (1).dim); title.setTitle ("Name of your preset"); title.setInputRestrictions (60); title.onTextChange = [this] { lampSave(); }; title.onReturnKey = [this] { saveNow(); }; addChildComponent (save); save.onClick = [this] { saveNow(); }; whole.setTooltip ("Complete voices. Sets every section except Clean, and keeps your key."); sound.setTooltip ("Microphones, field recordings and finished voices. Sets Tone and Finish."); master.setTooltip ("Presets for finished music, kept from Qbot.");
+    addChildComponent (title); title.setFont (font (14.5f)); title.setJustification (Justification::centredLeft); title.setIndents (8, 0); title.setTextToShowWhenEmpty ("Name it", theme (1).dim); title.setTitle ("Name of your preset"); title.setInputRestrictions (60); title.onTextChange = [this] { lampSave(); }; title.onReturnKey = [this] { saveNow(); }; addChildComponent (save); save.onClick = [this] { saveNow(); }; whole.setTooltip ("Complete voices. Sets every section except Clean, and keeps your key."); sound.setTooltip ("Microphones, field recordings and finished voices. Sets Tone and Finish."); master.setTooltip ("Voices for songs, in your key and tempo, then presets for mixing and mastering.");
     addAndMakeVisible (stack); stack.setClickingTogglesState (true); stack.setTooltip ("On: a preset joins the bands you already have. Off: it replaces them.");
     addAndMakeVisible (search); search.setFont (font (14.5f)); search.setJustification (Justification::centredLeft); search.setIndents (8, 0); search.setTextToShowWhenEmpty ("Search presets", theme (1).dim); search.onTextChange = [this] { build(); }; search.setTitle ("Search presets");
     search.onEscapeKey = [this] { search.clear(); build(); };
-    which = proc.currentOwn.isNotEmpty() ? 3 : proc.currentPreset >= 0 ? shelfOf (proc.currentPreset) : jlimit (0, 3, proc.view ("shelf", 0));
+    which = proc.currentOwn.isNotEmpty() ? 3 : proc.currentPreset >= 0 ? shelfOf (proc.currentPreset) : jlimit (0, 3, proc.view ("shelf", 0)); if (which < 3 && proc.currentPreset >= 0) open.set (which, headingOf (proc.currentPreset));
 }
-void PresetPanel::pick (int shelf_) { which = shelf_; proc.setView ("shelf", which); refresh(); }
+static const char* const favouritesTitle = "Favourites";
+void PresetPanel::pick (int shelf_) { view.setViewPosition (0, 0); which = shelf_; proc.setView ("shelf", which); refresh(); }
 void PresetPanel::lampSave() { const bool there = mine.contains (title.getText().trim(), true); save.setButtonText (there ? "Replace" : "Save"); save.setEnabled (title.getText().trim().isNotEmpty()); }
 void PresetPanel::askName() { if (which != 3) pick (3); title.setText (proc.currentOwn, false); lampSave(); title.grabKeyboardFocus(); title.selectAll(); }
 void PresetPanel::saveNow()
@@ -161,25 +162,41 @@ void PresetPanel::saveNow()
 void PresetPanel::refresh()
 {
     stack.setVisible (proc.page == TonePageId && (which == 1 || which == 2)); title.setVisible (which == 3); save.setVisible (which == 3); int k = 0; for (auto* b : { &whole, &sound, &master, &own }) b->setToggleState (which == k++, dontSendNotification);
-    use (proc.page); search.setTextToShowWhenEmpty ("Search presets", dim); search.applyColourToAllText (look::text); title.applyColourToAllText (look::text); resized(); build(); view.setViewPosition (0, 0);
+    use (proc.page); search.setTextToShowWhenEmpty ("Search presets", dim); search.applyColourToAllText (look::text); title.applyColourToAllText (look::text); resized();
 }
+
+String PresetPanel::headingOf (int i) { const String g (presets()[(size_t) i].group); return g == "Voice" ? "Sung in a mix" : g; }
+void PresetPanel::toggle (const String& group)
+{
+    const auto was = open[which]; open.set (which, was == group ? String() : group); build();
+    for (auto& r : rows) if (r.preset < 0 && r.own < 0 && r.title == group && (r.y < view.getViewPositionY() || was != group)) { view.setViewPosition (0, was == group ? jmax (0, r.y - view.getHeight() / 2) : r.y); break; }      // the group you opened starts at the top
+}
+void PresetPanel::star (int i)
+{
+    const auto key = Processor::favouriteKey (presets()[(size_t) i]); const int y = view.getViewPositionY(), was = list.getHeight(); const bool on = ! stars.contains (key);
+    if (! Processor::setFavourite (key, on)) return; build(); if (y > 0) view.setViewPosition (0, jmax (0, y + (openGroup() == favouritesTitle ? 0 : list.getHeight() - was)));      // the list stays still under the mouse
+}
+String PresetPanel::openGroup() const { return open[which]; }
+int PresetPanel::rowOf (const String& t) const { for (int i = 0; i < (int) rows.size(); ++i) if (rows[(size_t) i].preset >= 0 ? t == presets()[(size_t) rows[(size_t) i].preset].name : rows[(size_t) i].own < 0 && t == rows[(size_t) i].title) return i; return -1; }
+Rectangle<int> PresetPanel::starArea (int i) const { const auto& r = rows[(size_t) i]; return { list.getWidth() - 34, r.y, 34, 34 }; }
 
 void PresetPanel::build()
 {
-    rows.clear(); mine = Processor::ownPresets(); lampSave(); const auto q = search.getText().trim();
-    int y = 0; String group; const float width = (float) jmax (100, view.getWidth() - 12);
+    rows.clear(); mine = Processor::ownPresets(); stars = Processor::favourites(); lampSave(); const auto q = search.getText().trim();
+    int y = 0; const float width = (float) jmax (100, view.getWidth() - 12);
+    auto heading = [&] (const String& t, int count) { const int h = count > 0 ? 36 : 30; rows.push_back ({ y, h, -1, -1, t, count }); y += h; };
+    auto add = [&] (int i) { const auto& p = presets()[(size_t) i]; const int h = jmax (46, 27 + (int) std::ceil (paragraphHeight (p.note, width - 76, 13.0f)) + 6); rows.push_back ({ y, h, i, -1, {}, 0, stars.contains (Processor::favouriteKey (p)) }); y += h; };
     // With a search every shelf is looked through, so nobody has to know where a preset lives
     for (int s = 0; s < 4; ++s)
     {
         if (q.isEmpty() ? s != which : s == 3 && mine.isEmpty()) continue;
-        if (s == 3) { bool first = true; for (int i = 0; i < mine.size(); ++i) if (q.isEmpty() || mine[i].containsIgnoreCase (q)) { if (first) { rows.push_back ({ y, 30, -1, -1, "Mine" }); y += 30; first = false; } rows.push_back ({ y, 34, -1, i, {} }); y += 34; } continue; }
-        for (int i : onShelf (s))
-        {
-            const auto& p = presets()[(size_t) i]; const String heading = String (p.group) == "Voice" ? "Sung in a mix" : p.group;
-            if (q.isNotEmpty() && ! (String (p.name) + " " + p.note + " " + heading).containsIgnoreCase (q)) continue;
-            if (group != heading) { group = heading; rows.push_back ({ y, 30, -1, -1, group }); y += 30; }
-            const int h = jmax (46, 27 + (int) std::ceil (paragraphHeight (p.note, width - 76, 13.0f)) + 6); rows.push_back ({ y, h, i, -1, {} }); y += h;
-        }
+        if (s == 3) { bool first = true; for (int i = 0; i < mine.size(); ++i) if (q.isEmpty() || mine[i].containsIgnoreCase (q)) { if (first) { heading ("Mine", 0); first = false; } rows.push_back ({ y, 34, -1, i, {} }); y += 34; } continue; }
+        const auto all = onShelf (s);
+        if (q.isNotEmpty()) { String group; for (int i : all) { const auto& p = presets()[(size_t) i]; const auto h = headingOf (i); if (! (String (p.name) + " " + p.note + " " + h).containsIgnoreCase (q)) continue; if (group != h) heading (group = h, 0); add (i); } continue; }
+        // One group open at a time, so the whole shelf stays in view
+        std::vector<std::pair<String, std::vector<int>>> groups; for (int i : all) if (stars.contains (Processor::favouriteKey (presets()[(size_t) i]))) { if (groups.empty()) groups.push_back ({ favouritesTitle, {} }); groups[0].second.push_back (i); }
+        for (int i : all) { const auto h = headingOf (i); if (groups.empty() || groups.back().first != h) groups.push_back ({ h, {} }); groups.back().second.push_back (i); }
+        for (auto& [name, in] : groups) { heading (name, (int) in.size()); if (name == open[s]) for (int i : in) add (i); }
     }
     list.setSize ((int) width, jmax (y, 90)); list.repaint();
 }
@@ -188,6 +205,7 @@ bool PresetPanel::isLoaded (const Row& r) const { return r.own >= 0 ? proc.curre
 void PresetPanel::reveal()
 {
     if (proc.presetTitle().isEmpty()) return; const int s = proc.currentOwn.isNotEmpty() ? 3 : shelfOf (proc.currentPreset); if (s != which && search.isEmpty()) pick (s);
+    if (s < 3 && search.isEmpty() && std::none_of (rows.begin(), rows.end(), [this] (auto& r) { return isLoaded (r); })) { open.set (s, headingOf (proc.currentPreset)); build(); }
     for (auto& r : rows) if (isLoaded (r) && (r.y < view.getViewPositionY() || r.y + r.h > view.getViewPositionY() + view.getHeight())) view.setViewPosition (0, r.y - view.getHeight() / 3); list.repaint();
 }
 void PresetPanel::paint (Graphics&) {}
@@ -199,11 +217,12 @@ void PresetPanel::resized()
     search.setBounds (r.removeFromTop (30).reduced (2, 0)); r.removeFromTop (6); view.setBounds (r); build();
 }
 
-int PresetPanel::List::rowAt (int y) const { for (int i = 0; i < (int) owner.rows.size(); ++i) if (auto& r = owner.rows[(size_t) i]; (r.preset >= 0 || r.own >= 0) && y >= r.y && y < r.y + r.h) return i; return -1; }
+int PresetPanel::List::rowAt (int y) const { for (int i = 0; i < (int) owner.rows.size(); ++i) if (auto& r = owner.rows[(size_t) i]; (r.preset >= 0 || r.own >= 0 || r.count > 0) && y >= r.y && y < r.y + r.h) return i; return -1; }
 void PresetPanel::List::mouseMove (const MouseEvent& e) { const int h = rowAt (e.y); if (h != hover) { hover = h; repaint(); } setMouseCursor (h >= 0 ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor); }
 void PresetPanel::List::mouseUp (const MouseEvent& e)
 {
     const int i = rowAt (e.y); if (e.getDistanceFromDragStart() > 6 || i < 0) return; const auto r = owner.rows[(size_t) i];
+    if (r.count > 0) { owner.toggle (r.title); return; } if (r.preset >= 0 && owner.starArea (i).contains (e.getPosition())) { owner.star (r.preset); return; }
     if (r.own < 0) { if (owner.onLoad) owner.onLoad (r.preset); repaint(); return; }
     const auto n = owner.mine[r.own]; if (! e.mods.isPopupMenu()) { if (owner.onOwn) owner.onOwn (n); repaint(); return; }
     PopupMenu m; m.addSectionHeader (n); m.addItem (1, "Load"); m.addItem (2, "Replace with what I have now"); m.addItem (3, "Move to the bin");
@@ -217,11 +236,18 @@ void PresetPanel::List::paint (Graphics& g)
     {
         if (r.y + r.h < clip.getY() || r.y > clip.getBottom()) continue; auto b = Rect (0, (float) r.y, (float) getWidth(), (float) r.h);
         const bool on = owner.isLoaded (r), over = hover >= 0 && &r == &owner.rows[(size_t) jmin (hover, (int) owner.rows.size() - 1)]; if (r.own >= 0) { if (on || over) { g.setColour (line.withAlpha (on ? 0.26f : 0.12f)); g.fillRect (b.reduced (0, 1)); } drawEye (g, { 22, b.getCentreY() }, 7, eye, on ? 0.9f : 0.3f); g.setColour (on ? Colours::white : look::text); g.setFont (font (14.5f, on)); g.drawFittedText (owner.mine[r.own], Rectangle<int> (42, r.y, getWidth() - 46, r.h), Justification::centredLeft, 1, 0.8f); continue; }
+        if (r.count > 0)      // a group: an arrow, its name and how many are inside
+        {
+            const bool isOpen = owner.openGroup() == r.title; if (over || isOpen) { g.setColour (line.withAlpha (over ? 0.16f : 0.08f)); g.fillRect (b.reduced (0, 1)); }
+            Path arrow; arrow.addTriangle (-4, -4.5f, -4, 4.5f, 4, 0); g.setColour (line); g.fillPath (arrow, AffineTransform::rotation (isOpen ? MathConstants<float>::halfPi : 0).translated (14, b.getCentreY()));
+            g.setFont (font (15, true)); g.drawText (r.title, b.withTrimmedLeft (28).withTrimmedRight (40), Justification::centredLeft); g.setColour (dim); g.setFont (font (13)); g.drawText (String (r.count), b.withTrimmedRight (10), Justification::centredRight); continue;
+        }
         if (r.preset < 0) { g.setColour (line); g.setFont (font (15, true)); g.drawText (r.title, b.withTrimmedLeft (4).withTrimmedBottom (3), Justification::bottomLeft); continue; }
         const auto& p = presets()[(size_t) r.preset];
         if (on || over) { g.setColour (line.withAlpha (on ? 0.26f : 0.12f)); g.fillRect (b.reduced (0, 1)); }
         thumb (g, Rect (4, b.getY() + 7, 58, 28), p);
-        g.setColour (on ? Colours::white : look::text); g.setFont (font (14.5f, on)); g.drawFittedText (p.name, Rectangle<int> (70, r.y + 5, getWidth() - 74, 18), Justification::left, 1, 0.8f);
+        g.setColour (on ? Colours::white : look::text); g.setFont (font (14.5f, on)); g.drawFittedText (p.name, Rectangle<int> (70, r.y + 5, getWidth() - 106, 18), Justification::left, 1, 0.8f);
+        if (r.star || over) { Path star; star.addStar ({ (float) getWidth() - 17, b.getY() + 15 }, 5, 3.2f, 7.5f); g.setColour (r.star ? eye : dim); if (r.star) g.fillPath (star); else g.strokePath (star, PathStrokeType (1.2f)); }
         paragraph (g, p.note, Rect (70, b.getY() + 25, b.getWidth() - 76, b.getHeight() - 26), 13, dim);
     }
 }

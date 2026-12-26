@@ -5,6 +5,10 @@
 //
 // Compressor thresholds are relative to the measured loudness of the track (-3 = 3 dB below it).
 #include "Characters.h"
+#include "MoreCharacters.h"
+#include "SongVoices.h"
+#include <algorithm>
+#include <string_view>
 
 namespace voculator
 {
@@ -59,13 +63,32 @@ inline const std::vector<Preset>& voicePresets()
     return list;
 }
 
-// Everything the plug-in offers: characters first, then voice presets, then the mixing presets.
+// Whole-chain presets, each group in one piece: the characters, and the voices for songs (tuning and vocoder included).
+namespace lists
+{
+    inline bool sung (const Preset& p) { const std::string_view g (p.group); if (g == "Tuning" || g == "Vocoder") return true; for (auto& s : songVoices()) if (g == s.group) return true; return false; }
+    inline std::vector<Preset> whole (bool songs)
+    {
+        auto all = characters(); for (auto& more : { moreCharacters(), songVoices() }) all.insert (all.end(), more.begin(), more.end());
+        std::vector<std::string_view> order; auto place = [&] (const std::vector<Preset>& from) { for (auto& p : from) if (std::find (order.begin(), order.end(), p.group) == order.end()) order.push_back (p.group); };
+        if (songs) place (songVoices()); place (all); std::vector<Preset> out;
+        for (auto g : order) for (auto& p : all) if (g == p.group && sung (p) == songs) out.push_back (p);
+        return out;
+    }
+    inline const std::vector<Preset>& people() { static const auto v = whole (false); return v; }
+    inline const std::vector<Preset>& singers() { static const auto v = whole (true); return v; }
+}
+
+// Everything the plug-in offers: characters, voices for songs, microphones and finished voices, then the mixing presets.
 inline const std::vector<Preset>& presets()
 {
-    static const std::vector<Preset> all = [] { auto v = characters(); for (auto* more : { &voicePresets(), &mixPresets() }) v.insert (v.end(), more->begin(), more->end()); return v; }();
+    static const std::vector<Preset> all = [] { auto v = lists::people(); for (auto* more : { &lists::singers(), &voicePresets(), &mixPresets() }) v.insert (v.end(), more->begin(), more->end()); return v; }();
     return all;
 }
-inline int shelfOf (int preset) { const int c = (int) characters().size(), v = c + (int) voicePresets().size(); return preset < c ? 0 : preset < v || std::string_view (presets()[(size_t) preset].group) == "Voice" ? 1 : 2; }        // 0 characters, 1 studio, 2 music. The mixing presets for vocals are shown under studio.
-inline std::pair<int, int> shelf (int which) { const int c = (int) characters().size(), v = c + (int) voicePresets().size(), all = (int) presets().size(); return which == 0 ? std::pair { 0, c } : which == 1 ? std::pair { c, v } : std::pair { v, all }; }
-inline std::vector<int> onShelf (int which) { std::vector<int> v; for (int i = 0; i < (int) presets().size(); ++i) if (shelfOf (i) == which) v.push_back (i); return v; }        // as the list shows them
+// Where each part starts and ends: 0 characters, 1 microphones and finished voices, 2 the mixing presets
+inline std::pair<int, int> shelf (int which) { const int c = (int) lists::people().size(), s = c + (int) lists::singers().size(), v = s + (int) voicePresets().size(), all = (int) presets().size(); return which == 0 ? std::pair { 0, c } : which == 1 ? std::pair { s, v } : std::pair { v, all }; }
+inline std::pair<int, int> wholeChain() { return { 0, shelf (1).first }; }                       // characters and voices for songs
+// What the list shows: 0 Characters, 1 Studio, 2 Music. The mixing presets for vocals are on Studio.
+inline int shelfOf (int preset) { const int c = shelf (0).second, s = shelf (1).first, v = shelf (1).second; return preset < c ? 0 : preset < s ? 2 : preset < v || std::string_view (presets()[(size_t) preset].group) == "Voice" ? 1 : 2; }
+inline std::vector<int> onShelf (int which) { std::vector<int> v; for (int i = 0; i < (int) presets().size(); ++i) if (shelfOf (i) == which) v.push_back (i); return v; }
 }

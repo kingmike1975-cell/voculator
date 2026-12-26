@@ -27,7 +27,9 @@ A new plug-in changes nothing and adds no delay. Each section and each effect ha
 
 **Ask**, the third tab, listens. *My voice* takes ten seconds of someone speaking and reports noise, hum, pops, sharp S, room echo, mouth clicks, mud, harshness and level, each in a plain sentence with a gentle setting. *The mix* looks for areas that stick out. Nothing changes until you press Apply, and Undo takes it back. A microphone that is not bright is never called a fault, and a clean recording gets "Nothing needed".
 
-**Characters** are whole-chain presets, the first tab of the list. Loading one sets Tone, Voice, Effects and Finish. It leaves alone what belongs to the recording, the song or the delivery: Clean, key and scale, A4, engine, loudness target and ceiling. The sound fades out for a moment while it changes. Studio and Music are the other two tabs.
+**Characters** are whole-chain presets, the first tab of the list. Loading one sets Tone, Voice, Effects and Finish. It leaves alone what belongs to the recording, the song or the delivery: Clean, key and scale, A4, engine, loudness target and ceiling. The sound fades out for a moment while it changes. **Music** starts with the same kind of preset made for songs: tuning, leads, harmonies, rap, song styles, tempo echoes, vocoders and the voice as an instrument. They follow the key and scale you chose and the song's tempo. After them come the presets for mixing and mastering. **Studio** holds microphones, field recordings and finished voices.
+
+There are 201 Characters and 142 voices for songs, so each tab lists groups that open and fold with a press. Search looks through every tab. The star at the right of a preset puts it under Favourites, at the top of its tab, in every project.
 
 **Your own presets** go in the Mine tab: press Save, type a name. Each holds every setting, Clean and the learned noise included. They are small files outside the plug-in (`%APPDATA%\Qbot Audio\VOCULATOR\Presets` on Windows, `~/Library/Audio/Presets/Qbot Audio/VOCULATOR` on a Mac), so an update leaves them alone. Help > My presets folder opens the place. **Lock**, beside the section's on switch, keeps that section as you set it whatever preset you load. "(changed)" after a preset's name means that something has moved since it was loaded.
 
@@ -57,7 +59,7 @@ A new plug-in changes nothing and adds no delay. Each section and each effect ha
 | `VoiceCheck.h`, `Ask.h` | What Ask hears: a voice; a mix |
 | `FxTypes.h` | The list of effects with their knobs. Numbers and knob order are saved in projects: only add at the end. |
 | `Effects.h`, `EffectsMore.h`, `Rack.h` | The effects and the rack that runs them |
-| `Characters.h`, `VoicePresets.h`, `Presets.h` | The presets. Projects remember a preset by name. |
+| `Characters.h`, `MoreCharacters.h`, `SongVoices.h`, `VoicePresets.h`, `Presets.h` | The presets. Projects remember a preset by name. `PresetKit.h` holds the short words the first three are written in. |
 | `CleanPage.cpp`, `Pages.*`, `VoicePage.cpp`, `FxPage.cpp`, `Editor.*`, `Panels.*`, `Look.h` | The window |
 
 The files without `juce` in them (`*.h` for sound) are plain C++ and can be tested alone. 

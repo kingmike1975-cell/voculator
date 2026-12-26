@@ -429,6 +429,13 @@ File Processor::ownFolder()
 static const char* const ownEnding = ".vocpreset";
 static File ownFile (const String& name) { return Processor::ownFolder().getChildFile (File::createLegalFileName (name.trim()).trimCharactersAtEnd (". ") + ownEnding); }
 StringArray Processor::ownPresets() { StringArray n; for (auto& f : ownFolder().findChildFiles (File::findFiles, false, String ("*") + ownEnding)) n.add (f.getFileNameWithoutExtension()); n.sortNatural(); return n; }
+static File starFile() { return Processor::ownFolder().getChildFile ("favourites.txt"); }
+StringArray Processor::favourites() { StringArray n; n.addLines (starFile().loadFileAsString()); n.removeEmptyStrings(); return n; }
+bool Processor::setFavourite (const String& key, bool on)
+{
+    auto n = favourites(); n.removeString (key); if (on) n.add (key); const auto f = starFile();       // read again first: another window may have added one
+    return f.getParentDirectory().createDirectory() && f.replaceWithText (n.joinIntoString ("\n") + "\n");
+}
 static String printText (const NoisePrint& np) { MemoryBlock b (NoisePrint::points); for (int i = 0; i < NoisePrint::points; ++i) b[i] = (char) (uint8) jlimit (0, 255, roundToInt ((np.db[(size_t) i].load() + 160) * 2)); return b.toBase64Encoding(); }      // half a dB per step
 static bool readPrint (NoisePrint& np, const String& text)
 {
