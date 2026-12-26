@@ -92,12 +92,14 @@ private:
 class PresetPanel : public juce::Component
 {
 public:
-    explicit PresetPanel (Processor&);
+    explicit PresetPanel (Processor&); juce::Component& listForTests() { return list; }
     void resized() override;
     void paint (juce::Graphics&) override;
     void refresh();                                    // after a page change
     void reveal();                                     // scroll to the loaded preset
     std::function<void (int)> onLoad; std::function<void (const juce::String&)> onOwn;
+    void toggle (const juce::String& group); void star (int preset); juce::Rectangle<int> starArea (int row) const; int rowOf (const juce::String& title) const;       // a group folds; a star keeps a preset at the top
+    juce::String openGroup() const;
     void askName();                                    // opens Mine, ready to type a name
     int shelfShown() const { return which; } bool stacking() const { return stack.getToggleState(); }
 private:
@@ -108,9 +110,10 @@ private:
         void mouseUp (const juce::MouseEvent&) override; int rowAt (int y) const;
         PresetPanel& owner; int hover = -1;
     };
-    struct Row { int y, h, preset, own; juce::String title; };         // preset: in the built-in list; own: in mine; neither: a heading
+    struct Row { int y, h, preset, own; juce::String title; int count = 0; bool star = false; };         // preset: in the built-in list; own: in mine; neither: a heading, with how many are under it
+    static juce::String headingOf (int preset);
     void build(); void pick (int shelf); bool isLoaded (const Row&) const; void lampSave(); void saveNow();
-    Processor& proc; List list; juce::Viewport view; std::vector<Row> rows; juce::StringArray mine;
+    Processor& proc; List list; juce::Viewport view; std::vector<Row> rows; juce::StringArray mine, stars, open { {}, {}, {}, {} };      // open: the one unfolded group on each shelf
     HexButton whole { "Characters" }, sound { "Studio" }, master { "Music" }, own { "Mine" }, stack { "Add on top" }, save { "Save" }; juce::TextEditor search, title; int which = 0;
     friend struct List;
 };

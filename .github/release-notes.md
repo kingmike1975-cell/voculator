@@ -2,6 +2,13 @@ VOCULATOR is a voice effects suite for Cubase: clean-up, EQ and compression, pit
 
 **This is an early version.** It passes automatic plug-in checks on Windows. Try it on a copy of a project first.
 
+## New in 0.3.0
+
+- **269 new presets.** 145 Characters: creatures, story voices, machines, broken things, eerie and otherworldly voices, radios and places. 124 voices for songs, in the Music tab: tuning, leads, harmonies, rap, song styles from jazz club to metal, tempo echoes, dance chops, vocoders, and your voice as strings, organ or bass.
+- The tuning and vocoder presets moved from Characters to Music.
+- Preset groups open and fold, so long lists stay easy to browse. Star a preset to keep it under Favourites.
+- Projects made with earlier versions open as before.
+
 ## New in 0.2.0
 
 - **Settings no longer reset.** The Lesson tab used to clear the EQ the moment it was opened, then put back every old setting when you left it. A project saved in between kept the cleared version. The lesson now has its own start button, only ever touches the EQ, and is never saved.

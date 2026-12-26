@@ -110,6 +110,7 @@ public:
     // The user's own presets: one small file each, holding every setting. They live outside the plug-in, so updates and reinstalls leave them alone.
     static juce::File ownFolder(); static inline juce::File ownFolderForTests;
     static juce::StringArray ownPresets();
+    static juce::StringArray favourites(); static bool setFavourite (const juce::String& key, bool on); static juce::String favouriteKey (const Preset& p) { return juce::String (p.group) + ": " + p.name; }      // starred built-in presets, one line each in a small file beside the user's own
     bool saveOwn (const juce::String& name); bool loadOwn (const juce::String& name); bool deleteOwn (const juce::String& name);
 
     // A locked section stays as it is whatever preset is loaded
